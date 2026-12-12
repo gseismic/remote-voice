@@ -38,6 +38,7 @@ const fallbackState = {
   dictation_enabled: true,
   dictation_mode: "hold",
   fn_accessibility_granted: true,
+  fn_held: false,
   peer_name: "",
   audio_frames: 0,
   audio_bytes: 0,
@@ -114,11 +115,6 @@ async function call(command, args = {}) {
     throw { code: "desktop-only", message: "请在 Remote Voice 桌面应用中运行" };
   }
   return invoke(command, args);
-}
-
-function setValueIfIdle(element, value) {
-  const text = value ?? "";
-  if (document.activeElement !== element && element.value !== text) element.value = text;
 }
 
 function setText(element, value) {
@@ -212,14 +208,14 @@ function renderRelayLine(status) {
 function renderAudioMeter(status) {
   const meter = $("meter");
   const live = status === "bridged" && !state.audio_error;
-  const fnReady = state.dictation_enabled && state.fn_accessibility_granted;
+  const fnHeld = state.dictation_enabled && state.fn_accessibility_granted && state.fn_held;
   $("fn-accessibility-hint").hidden = !state.dictation_enabled || state.fn_accessibility_granted;
   meter.classList.toggle("off", !live || !state.talking);
   let meterHtml;
   if (state.audio_error) {
     meterHtml = "音频输出异常（详见下方提示）";
   } else if (status === "bridged" && state.talking) {
-    meterHtml = fnReady
+    meterHtml = fnHeld
       ? "对端说话中 · <b>模拟 Fn</b> · <b>0 丢帧</b>"
       : "对端说话中 · <b>0 丢帧</b>";
   } else if (status === "bridged") {
@@ -234,7 +230,7 @@ function renderAudioMeter(status) {
     $("audiost").innerHTML = meterHtml;
   }
   // 手动解除兜底：模拟 Fn 期间可见（断线悬空时点按或按一次物理 Fn 均可放下）
-  $("release-fn").hidden = !(state.talking && fnReady);
+  $("release-fn").hidden = !fnHeld;
 }
 
 function render(next) {
@@ -274,15 +270,7 @@ function render(next) {
   renderCounters();
 
   // 弹窗打开期间不回填连接设置，避免高频 app-state 事件冲掉用户未提交的编辑
-  if (!editingSettings) {
-    setValueIfIdle($("server"), state.server);
-    setValueIfIdle($("device-name"), state.name);
-    const reconnectChecked = state.auto_reconnect !== false;
-    const reconnectInput = $("auto-reconnect");
-    if (document.activeElement !== reconnectInput && reconnectInput.checked !== reconnectChecked) {
-      reconnectInput.checked = reconnectChecked;
-    }
-  }
+  if (!editingSettings) fillConnectionSettings();
   renderRelayLine(status);
   renderAudioMeter(status);
   renderAudioOptions();
@@ -450,6 +438,7 @@ async function copyPassword() {
 }
 
 async function toggleConnection() {
+  if (editingSettings) return;
   if (statusIsConnected(state.status)) {
     await runAction(() => call("disconnect"), "已断开连接");
     return;
@@ -477,10 +466,17 @@ function readSettings() {
   };
 }
 
-function openSettings() {
-  editingSettings = true;
+function fillConnectionSettings() {
   $("server").value = state.server || "";
   $("device-name").value = state.name || "";
+  $("auto-reconnect").checked = state.auto_reconnect !== false;
+  $("dictation-enabled").checked = state.dictation_enabled !== false;
+  $("dictation-mode").value = state.dictation_mode || "hold";
+}
+
+function openSettings() {
+  editingSettings = true;
+  fillConnectionSettings();
   $("server-password").value = "";
   setText(
     $("password-field-label"),
@@ -488,9 +484,6 @@ function openSettings() {
       ? "服务器密码（留空保持不变）"
       : "服务器密码（至少 12 位；手机端输入它即可控制本机）",
   );
-  $("auto-reconnect").checked = state.auto_reconnect !== false;
-  $("dictation-enabled").checked = state.dictation_enabled !== false;
-  $("dictation-mode").value = state.dictation_mode || "hold";
   $("settings-error").hidden = true;
   $("settings-overlay").hidden = false;
   $("server").focus();
@@ -499,6 +492,7 @@ function openSettings() {
 function closeSettings() {
   editingSettings = false;
   $("settings-overlay").hidden = true;
+  fillConnectionSettings();
 }
 
 async function saveSettings() {

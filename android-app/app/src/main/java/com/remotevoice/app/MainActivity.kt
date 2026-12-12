@@ -44,6 +44,7 @@ class MainActivity : Activity() {
     private lateinit var textErr: TextView
     private lateinit var btnRetry: Button
     private lateinit var btnRetrust: Button
+    private lateinit var btnStop: Button
     private lateinit var macsRow: LinearLayout
     private lateinit var pttBtn: Button
     private val pollHandler = Handler(Looper.getMainLooper())
@@ -78,6 +79,7 @@ class MainActivity : Activity() {
         textErr = findViewById(R.id.text_err)
         btnRetry = findViewById(R.id.btn_retry)
         btnRetrust = findViewById(R.id.btn_retrust)
+        btnStop = findViewById(R.id.btn_stop_service)
         macsRow = findViewById(R.id.devices_row)
         pttBtn = findViewById(R.id.btn_ptt)
 
@@ -85,11 +87,12 @@ class MainActivity : Activity() {
 
         // 状态胶囊 = 服务器连接开关：点按连接/停止（错误态点按语义是重试，见 toggleService）
         findViewById<View>(R.id.status_capsule).setOnClickListener { toggleService() }
-        findViewById<View>(R.id.btn_retry).setOnClickListener { toggleService() }
+        btnRetry.setOnClickListener { toggleService() }
+        btnStop.setOnClickListener { stopStreamingService() }
         // 证书更换恢复：清记录并重连（PLAN-025）
         btnRetrust.setOnClickListener {
             AudioStreamService.retrustAndRestart(this)
-            Toast.makeText(this, "已重新信任，正在重连", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "正在重新连接并核对证书", Toast.LENGTH_SHORT).show()
         }
         findViewById<View>(R.id.btn_settings).setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
@@ -189,14 +192,20 @@ class MainActivity : Activity() {
         val waitingForMac = st.state == StatusState.WAIT_PEER && st.activeMacId.isNotEmpty()
         val waitingForBusyMac = st.state == StatusState.WAIT_BUSY
         val autoReconnect = autoReconnectEnabled()
-        val disconnected = st.state == StatusState.DISCONNECTED ||
-            (st.serverNeedsRetry && st.state != StatusState.STREAMING)
+        val showError = !unpaired && st.state == StatusState.ERROR
+        val certPending = showError && st.certChangePending
+        val disconnected = !showError && (st.state == StatusState.DISCONNECTED ||
+            (st.serverNeedsRetry && st.state != StatusState.STREAMING))
+        btnStop.visibility = if (AudioStreamService.instance != null && needsManualRetry()) {
+            View.VISIBLE
+        } else View.GONE
         val noMacOnline = st.serverOnline && st.macDirectoryLoaded && st.activeMacId.isEmpty() &&
             macs.none { it.online }
 
         // 状态胶囊：服务器连通标记（登录会话）为主行，副行显示当前 Mac 状态
         val (main, sub, color) = when {
             unpaired -> Triple(getString(R.string.status_unpaired), serverDisplay(), COLOR_GRAY)
+            certPending -> Triple("服务器证书已更换 · 请确认", serverDisplay(), COLOR_RED)
             st.state == StatusState.ERROR ->
                 Triple("连接失败 · 点按重试", serverDisplay(), COLOR_RED)
             disconnected -> Triple("连接已断开 · 点按重试", serverDisplay(), COLOR_AMBER)
@@ -234,38 +243,40 @@ class MainActivity : Activity() {
         led.background.mutate().setTint(color)
 
         // 中央态区
-        val showBig = unpaired || disconnected || st.state == StatusState.STOPPED || st.state.waitingForTarget ||
-            (st.serverOnline && st.activeMacId.isEmpty())
+        val live = st.state == StatusState.STREAMING
+        val showBig = !showError && (unpaired || disconnected || st.state == StatusState.STOPPED ||
+            st.state.waitingForTarget || (st.serverOnline && st.activeMacId.isEmpty()))
         bigState.visibility = if (showBig) View.VISIBLE else View.GONE
         if (showBig) {
             if (unpaired) {
                 bigT1.text = "扫码连接 Mac"
                 bigT2.text = "打开 Mac 端 Remote Voice，在首页点「二维码」"
+            } else if (disconnected) {
+                bigT1.setText(R.string.big_disconnected_t1)
+                bigT2.setText(R.string.big_disconnected_t2)
+            } else if (st.state == StatusState.STOPPED) {
+                bigT1.setText(R.string.big_idle_t1)
+                bigT2.setText(R.string.big_idle_t2)
             } else if (waitingForBusyMac) {
                 bigT1.text = "等待 $name 空闲"
                 bigT2.text = if (autoReconnect) "原会话结束后会自动连接" else "原会话结束后点按状态栏重试"
             } else if (waitingForMac || noMacOnline) {
                 bigT1.text = getString(R.string.big_wait_t1)
                 bigT2.text = MAC_START_HINT
-            } else if (st.activeMacId.isEmpty()) {
+            } else {
                 bigT1.text = if (macs.isEmpty()) "扫码连接 Mac" else "选择一台 Mac"
                 bigT2.text = if (macs.isEmpty()) "点「＋ 添加 → 扫码配对」" else "点一台 Mac 连接，或扫描配对码"
-            } else {
-                bigT1.text = getString(R.string.big_idle_t1)
-                bigT2.text = getString(R.string.big_idle_t2)
             }
         }
-        spin.visibility =
-            if (!st.serverOnline && !st.serverNeedsRetry && AudioStreamService.instance != null) View.VISIBLE else View.GONE
-        val showError = !unpaired && st.state == StatusState.ERROR
+        spin.visibility = if (!live && !showBig && !showError && AudioStreamService.instance != null) {
+            View.VISIBLE
+        } else View.GONE
         errPanel.visibility = if (showError) View.VISIBLE else View.GONE
         if (showError) textErr.text = st.text
         // 证书更换态：重试按钮换成「重新信任并重连」（普通重试无法自愈，必须清记录）
-        val certPending = showError && st.certChangePending
         btnRetrust.visibility = if (certPending) View.VISIBLE else View.GONE
         btnRetry.visibility = if (certPending) View.GONE else View.VISIBLE
 
-        val live = st.state == StatusState.STREAMING
         liveBox.visibility = if (live) View.VISIBLE else View.GONE
         wave.setActive(live)
         if (live) {
@@ -288,11 +299,13 @@ class MainActivity : Activity() {
         for (m in macs) {
             val isConnected = states[m.deviceId] == StatusState.STREAMING
             val isActive = isConnected && m.deviceId == st.activeMacId
+            val busy = st.macDirectoryLoaded && m.busy
+            val online = st.macDirectoryLoaded && m.online
             val marker = when {
                 isActive -> "◉ "
                 isConnected -> "● "
-                m.busy -> "⧖ "
-                m.online -> "○ "
+                busy -> "⧖ "
+                online -> "○ "
                 else -> "· "
             }
             val chip = TextView(this).apply {
@@ -303,15 +316,15 @@ class MainActivity : Activity() {
                     when {
                         isActive -> COLOR_GREEN
                         isConnected -> COLOR_GREEN
-                        m.busy -> COLOR_AMBER
-                        m.online -> COLOR_TX
+                        busy -> COLOR_AMBER
+                        online -> COLOR_TX
                         else -> COLOR_TX2
                     }
                 )
                 setBackgroundResource(
                     when {
                         isActive -> R.drawable.chip_active
-                        m.online || isConnected -> R.drawable.chip
+                        online || isConnected -> R.drawable.chip
                         else -> R.drawable.chip_add
                     }
                 )
@@ -322,10 +335,14 @@ class MainActivity : Activity() {
                 ).apply { marginEnd = 16 }
             }
             chip.setOnClickListener {
+                // 点击可能早于下一次界面轮询，重新读取当前桥接和目录，不能沿用旧会话的占用标记。
+                val current = store.macCache().firstOrNull { it.deviceId == m.deviceId }
                 when {
-                    isConnected -> setActiveMac(m.deviceId)
-                    m.busy -> Toast.makeText(this, "该 Mac 正被其他会话使用", Toast.LENGTH_SHORT).show()
-                    m.online -> connectMac(m.deviceId)
+                    st.bridgeStates[m.deviceId] == StatusState.STREAMING -> setActiveMac(m.deviceId)
+                    current == null -> renderMacs()
+                    !st.macDirectoryLoaded -> connectMac(m.deviceId)
+                    current.busy -> Toast.makeText(this, "该 Mac 正被其他会话使用", Toast.LENGTH_SHORT).show()
+                    current.online -> connectMac(m.deviceId)
                     else -> Toast.makeText(this, MAC_START_HINT, Toast.LENGTH_LONG).show()
                 }
             }
@@ -397,20 +414,24 @@ class MainActivity : Activity() {
             prefs.edit().putBoolean(AudioStreamService.KEY_USER_STOPPED, false).apply()
             maybeAutoStart(force = true)
             Toast.makeText(this, R.string.service_started, Toast.LENGTH_SHORT).show()
-        } else if (
-            st.serverNeedsRetry || st.state == StatusState.ERROR ||
-            (st.activeMacId.isNotEmpty() && st.state.needsRetry(autoReconnectEnabled()))
-        ) {
+        } else if (needsManualRetry()) {
             prefs.edit().putBoolean(AudioStreamService.KEY_USER_STOPPED, false).apply()
             startService(Intent(this, AudioStreamService::class.java).setAction(AudioStreamService.ACTION_RETRY))
         } else {
-            startService(
-                Intent(this, AudioStreamService::class.java)
-                    .setAction(AudioStreamService.ACTION_STOP)
-            )
-            prefs.edit().putBoolean(AudioStreamService.KEY_USER_STOPPED, true).apply()
-            Toast.makeText(this, R.string.toast_stopped, Toast.LENGTH_SHORT).show()
+            stopStreamingService()
         }
+    }
+
+    private fun needsManualRetry(): Boolean {
+        val st = AudioStreamService.Status
+        return st.serverNeedsRetry || st.state == StatusState.ERROR ||
+            (st.activeMacId.isNotEmpty() && st.state.needsRetry(autoReconnectEnabled()))
+    }
+
+    private fun stopStreamingService() {
+        prefs.edit().putBoolean(AudioStreamService.KEY_USER_STOPPED, true).apply()
+        startService(Intent(this, AudioStreamService::class.java).setAction(AudioStreamService.ACTION_STOP))
+        Toast.makeText(this, R.string.toast_stopped, Toast.LENGTH_SHORT).show()
     }
 
     private fun autoReconnectEnabled(): Boolean =

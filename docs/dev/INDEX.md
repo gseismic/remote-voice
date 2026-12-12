@@ -328,3 +328,6 @@
 
 - **2026-11-25 01:58** | [PLAN-044-macos-tray-hide-dock.md](PLAN-044-macos-tray-hide-dock.md) → [PLAN-044-macos-tray-hide-dock-OUTCOME.md](PLAN-044-macos-tray-hide-dock-OUTCOME.md)
   点击关闭时一并收起 Dock 运行图标，从菜单栏恢复窗口时再次显示。修复已安装到目标 Mac，快速恢复再关闭后 Dock 图标消失，后台中继保持在线。
+
+- **2026-12-13 05:20** | [PLAN-045-review-connection-and-fn.md](PLAN-045-review-connection-and-fn.md) → [PLAN-045-review-connection-and-fn-OUTCOME.md](PLAN-045-review-connection-and-fn-OUTCOME.md)
+  逐项复核并修复九条评审意见。Android 目标失效时结束本轮传音，登录与桥接共用首次信任记录，修正重连计时、占用和重试提示。Mac 保留 Fn 设置，分离手机说话和本地按键状态。模拟器联调、WKWebView、Rust 和 Go 验证结果及一次未复现的焦点超时见结果文档。

@@ -1,5 +1,6 @@
 package com.remotevoice.app
 
+import android.content.SharedPreferences
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONException
@@ -41,7 +42,7 @@ class RelayClient(
     private val host: String,
     private val port: Int,
     private val secretHex: String,
-    private val fingerprintFor: (host: String, port: Int) -> String,
+    private val trustPrefs: SharedPreferences,
     private val listener: Listener,
     private val mode: ConfigParser.TlsMode = ConfigParser.TlsMode.AUTO,
     /** v4：目标 Mac 的 device_id；空=登录会话（仅 LIST/状态，不建桥）。 */
@@ -60,12 +61,6 @@ class RelayClient(
 
         /** 本次连接被拒绝，等待用户处理或手动重试。 */
         fun onFatal(message: String)
-
-        /**
-         * TOFU 首次信任：未配置指纹连接时回调实际证书指纹与所属 server key（供上层持久化）。
-         * 此后本实例后续连接以该指纹固定校验。
-         */
-        fun onPeerFingerprint(fingerprint: String, serverKey: String) {}
 
         /** 服务器证书与本地记录不一致（PLAN-025）：停止重连，等待用户选择重新信任。 */
         fun onCertChanged() {}
@@ -119,17 +114,7 @@ class RelayClient(
     private val talkExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "relay-talk").apply { isDaemon = true }
     }
-    // TOFU/固定指纹（key = TrustStore.serverKey）
-    private val trusted = HashMap<String, String>()
-
-    init {
-        if (mode == ConfigParser.TlsMode.AUTO || mode == ConfigParser.TlsMode.TOFU) {
-            val known = fingerprintFor(host, port).trim().lowercase()
-            if (known.isNotEmpty()) trusted[serverKey()] = known
-        }
-    }
-
-    private fun serverKey(): String = TrustStore.serverKey(host, port)
+    private val serverKey = TrustStore.serverKey(host, port)
 
     /**
      * 连接主循环：连接 → 认证 → 读事件 → 断线退避重连。
@@ -249,14 +234,19 @@ class RelayClient(
 
     private fun connectOne() {
         val (sock, standardVerified) = openTlsConnection()
-        if (!standardVerified && (trusted[serverKey()] ?: "").isEmpty()) {
-            // TOFU：握手后记录实际证书指纹，本 endpoint 后续重连以之校验（标准验证通过时不做）
+        if (!standardVerified) {
+            // 握手期间另一条连接也可能完成首信。核对共享记录后才能发送密码哈希。
             val chain = sock.session.peerCertificates
             val fp = FingerprintTrustManager.fingerprintOf((chain[0] as X509Certificate).encoded)
-            trusted[serverKey()] = fp
-            listener.onPeerFingerprint(fp, serverKey())
-            Log.i(TAG, "tofu trusted fingerprint=$fp")
+            if (!running) return
+            val matches = try {
+                TrustStore.verifyOrRemember(trustPrefs, serverKey, fp)
+            } catch (e: IOException) {
+                throw FatalProtocolError(e.message ?: "服务器证书记录不可用")
+            }
+            if (!matches) throw CertChangedException()
         }
+        if (!running) return
         Log.i(TAG, "tls connected ($host, standard=$standardVerified)")
 
         val input = DataInputStream(sock.getInputStream().buffered())
@@ -407,8 +397,7 @@ class RelayClient(
             // 标准 TLS 使用系统 CA，主机名随握手验证。
             SSLContext.getInstance("TLS").apply { init(null, null, null) }
         } else {
-            val serverKey = serverKey()
-            val knownFingerprint = trusted[serverKey].orEmpty()
+            val knownFingerprint = TrustStore.load(trustPrefs, serverKey)
             // 已知指纹=固定校验；空=TOFU（首次连接自动信任并记录）
             val tm = if (knownFingerprint.isNotEmpty()) {
                 FingerprintTrustManager(knownFingerprint)

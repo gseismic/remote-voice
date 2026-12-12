@@ -13,11 +13,14 @@
     <string name="err_no_mic_perm">未授予麦克风权限，无法推流</string>
     <string name="service_started">连接中…</string>
     <string name="toast_stopped">已停止 · 点按状态胶囊恢复</string>
-    <string name="big_idle_t1">准备就绪</string>
-    <string name="big_idle_t2">点状态胶囊连接服务器\n密码配对决定接哪台 Mac</string>
+    <string name="big_idle_t1">未连接</string>
+    <string name="big_idle_t2">点按状态栏连接，或从列表选择 Mac</string>
+    <string name="big_disconnected_t1">连接已断开</string>
+    <string name="big_disconnected_t2">网络恢复后，点按状态栏重试</string>
     <string name="big_wait_t1">已连中继</string>
     <string name="text_err_title">连接失败</string>
     <string name="btn_retry">重试</string>
+    <string name="btn_stop_service">停止服务</string>
     <string name="label_settings">设置</string>
 
     <!-- 扫码配对 -->

@@ -46,7 +46,6 @@ pub fn request_accessibility() {
 
 /// 线程安全注入器。hold 模式串行更新按键状态与事件，double 模式在线程中完成敲击。
 pub struct KeyInjector {
-    #[cfg(any(target_os = "macos", test))]
     pressed: std::sync::Mutex<bool>,
 }
 
@@ -59,7 +58,6 @@ impl Default for KeyInjector {
 impl KeyInjector {
     pub fn new() -> Self {
         Self {
-            #[cfg(any(target_os = "macos", test))]
             pressed: std::sync::Mutex::new(false),
         }
     }
@@ -72,6 +70,11 @@ impl KeyInjector {
     /// 强制释放（对端掉线/配置变更/应用退出），防止 Fn 悬空。
     pub fn release(&self) {
         self.release_impl()
+    }
+
+    /// 只反映成功发送并仍保持的 Fn 按下，双击模式没有保持态。
+    pub fn is_held(&self) -> bool {
+        self.pressed.lock().is_ok_and(|pressed| *pressed)
     }
 
     #[cfg(any(target_os = "macos", test))]
@@ -382,11 +385,14 @@ mod tests {
         assert!(injector.set_hold(true, |_| Err("按下失败".into())).is_err());
         injector.set_hold(true, &mut post).unwrap();
         injector.set_hold(true, &mut post).unwrap();
+        assert!(injector.is_held());
         assert!(injector
             .set_hold(false, |_| Err("释放失败".into()))
             .is_err());
+        assert!(injector.is_held());
         injector.set_hold(false, &mut post).unwrap();
         injector.set_hold(false, &mut post).unwrap();
+        assert!(!injector.is_held());
         assert_eq!(events, [true, false]);
     }
 

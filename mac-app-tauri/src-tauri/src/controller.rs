@@ -54,7 +54,9 @@ pub struct AppState {
     /// 断线自动重连开关（默认开）
     pub auto_reconnect: bool,
     pub peer_name: String,
+    /// 由手机 TALK 帧驱动，手动放下 Fn 不会结束手机传音。
     pub talking: bool,
+    pub fn_held: bool,
     pub dictation_enabled: bool,
     pub dictation_mode: String,
     pub fn_accessibility_granted: bool,
@@ -78,6 +80,7 @@ impl AppState {
             auto_reconnect: config.auto_reconnect,
             peer_name: String::new(),
             talking: false,
+            fn_held: false,
             dictation_enabled: config.dictation_enabled,
             dictation_mode: config.dictation_mode.clone(),
             fn_accessibility_granted: accessibility_trusted(),
@@ -87,6 +90,15 @@ impl AppState {
             audio_error: String::new(),
             events: Vec::new(),
         }
+    }
+
+    /// 重复的 TALK-on 不能重新按下手动释放的 Fn。释放失败时允许 TALK-off 再试。
+    fn update_talking(&mut self, on: bool) -> Option<InjectMode> {
+        let changed = self.talking != on;
+        self.talking = on;
+        let mode = InjectMode::parse(&self.dictation_mode);
+        let retry_release = !on && mode == InjectMode::Hold && self.fn_held;
+        (self.dictation_enabled && (changed || retry_release)).then_some(mode)
     }
 }
 
@@ -114,6 +126,14 @@ impl AppController {
             config::load().map_err(|error| CommandError::new("config-read", error.to_string()))?;
         config.apply_defaults();
         let password = secrets::load_system(&config_dir);
+        Ok(Self::from_config(config_dir, config, password))
+    }
+
+    fn from_config(
+        config_dir: std::path::PathBuf,
+        config: AppConfig,
+        password: Option<String>,
+    ) -> Self {
         let password_set = password.is_some();
         let password_hash = password
             .as_deref()
@@ -121,7 +141,7 @@ impl AppController {
             .unwrap_or_default();
         let mut state = AppState::from_config(&config, password_set);
         state.events = load_history_events(&config_dir);
-        Ok(Self {
+        Self {
             state: Mutex::new(state),
             config: Mutex::new(config),
             password_hash: Mutex::new(password_hash),
@@ -133,7 +153,7 @@ impl AppController {
             injector: Arc::new(KeyInjector::new()),
             inject_warned: std::sync::atomic::AtomicBool::new(false),
             config_dir,
-        })
+        }
     }
 
     pub fn attach_app(&self, app: AppHandle) {
@@ -504,12 +524,17 @@ impl AppController {
 
     /// 手动放下 Fn（界面按钮 / 物理 Fn 抬起之外的确定性兜底）。
     /// 解除后保持释放，直到手机新一轮按下（TALK true）才恢复模拟。
-    pub fn manual_release(&self) {
-        self.update_state(|state| {
+    pub fn manual_release(&self) -> Result<(), CommandError> {
+        let mut held = false;
+        self.update_state(|_| {
             self.injector.release();
-            state.talking = false;
+            held = self.injector.is_held();
         });
-        self.add_event("info", "已手动放下 Fn；手机再次按下说话时会自动恢复");
+        if held {
+            return Err(CommandError::new("release-fn", "未能放下 Fn，请重试"));
+        }
+        self.add_event("info", "已手动放下 Fn，手机再次按下说话时会自动恢复");
+        Ok(())
     }
 
     fn persist_fingerprint(&self, server: &str, fingerprint: &str) -> Result<(), CommandError> {
@@ -585,11 +610,7 @@ impl AppController {
             RelayEvent::PeerTalking { on } => {
                 let mut injection_error = None;
                 self.update_state(|state| {
-                    let changed = state.talking != on;
-                    state.talking = on;
-                    let mode = InjectMode::parse(&state.dictation_mode);
-                    // 重桥后会同步当前状态，双击模式只处理真正的按下或松开。
-                    if state.dictation_enabled && (changed || mode == InjectMode::Hold) {
+                    if let Some(mode) = state.update_talking(on) {
                         injection_error = self.injector.set_talking(on, mode).err();
                     }
                 });
@@ -704,6 +725,7 @@ impl AppController {
         };
         let before = state.clone();
         update(&mut state);
+        state.fn_held = self.injector.is_held();
         if *state == before {
             return;
         }
@@ -849,7 +871,7 @@ pub fn list_audio_devices(
 
 #[tauri::command]
 pub fn release_fn(state: State<'_, Arc<AppController>>) -> Result<AppState, CommandError> {
-    state.manual_release();
+    state.manual_release()?;
     state.snapshot()
 }
 
@@ -974,6 +996,36 @@ pub fn run_tauri() {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn manual_release_keeps_remote_talk_until_the_next_off() {
+        // 使用临时配置，检查注入决策而不实际向桌面发送按键。
+        let dir = tempdir().unwrap();
+        for mode in [InjectMode::Hold, InjectMode::Double] {
+            let mut config = AppConfig::default();
+            config.apply_defaults();
+            config.dictation_enabled = true;
+            if mode == InjectMode::Double {
+                config.dictation_mode = "double".into();
+            }
+            let controller = AppController::from_config(dir.path().to_owned(), config, None);
+            controller.update_state(|state| {
+                state.status = "bridged".into();
+                assert_eq!(state.update_talking(true), Some(mode));
+            });
+            controller.manual_release().unwrap();
+            let mut state = controller.snapshot().unwrap();
+            assert!(state.talking);
+            assert!(!state.fn_held);
+            #[cfg(target_os = "macos")]
+            assert_eq!(tray::status_text(&state), "正在说话");
+            assert_eq!(state.update_talking(true), None);
+            assert_eq!(state.update_talking(false), Some(mode));
+            assert!(!state.talking);
+            assert_eq!(state.update_talking(false), None);
+            assert_eq!(state.update_talking(true), Some(mode));
+        }
+    }
 
     #[test]
     fn history_is_restored_as_recent_ui_events() {

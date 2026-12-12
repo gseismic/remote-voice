@@ -24,19 +24,28 @@ object TrustStore {
         return normalize(value).takeIf(::isValid) ?: ""
     }
 
-    fun remember(prefs: SharedPreferences, serverKey: String, fingerprint: String) {
+    /** 登录和桥接可能同时首次握手。网络线程在 AUTH 前串行比对并落盘，已有记录不能被覆盖。 */
+    @Synchronized
+    fun verifyOrRemember(prefs: SharedPreferences, serverKey: String, fingerprint: String): Boolean {
         val value = normalize(fingerprint)
-        if (!isValid(value)) return
+        require(isValid(value))
         val records = try {
             org.json.JSONObject(prefs.getString(KEY_FINGERPRINTS, "{}") ?: "{}")
-        } catch (_: org.json.JSONException) {
-            org.json.JSONObject()
+        } catch (e: org.json.JSONException) {
+            throw java.io.IOException("无法读取服务器证书记录", e)
         }
+        if (records.has(serverKey)) return normalize(records.optString(serverKey)) == value
         records.put(serverKey, value)
-        prefs.edit().putString(KEY_FINGERPRINTS, records.toString()).apply()
+        if (!prefs.edit().putString(KEY_FINGERPRINTS, records.toString()).commit()) {
+            // commit 失败时内存中的值仍可能已更新，不能让下一条连接误以为已经落盘。
+            clear(prefs, serverKey)
+            throw java.io.IOException("无法保存服务器证书记录")
+        }
+        return true
     }
 
     /** 用户主动清除某服务器的信任记录；下次连接重新 TOFU。 */
+    @Synchronized
     fun clear(prefs: SharedPreferences, serverKey: String) {
         val records = try {
             org.json.JSONObject(prefs.getString(KEY_FINGERPRINTS, "{}") ?: "{}")
