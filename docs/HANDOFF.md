@@ -1,6 +1,6 @@
 # 交接文档 (HANDOFF)
 
-更新时间：2026-09-19 21:25 (UTC+8)
+更新时间：2026-12-14 04:10 (UTC+8)
 
 ## 项目背景（零上下文可读）
 
@@ -20,15 +20,20 @@ Linux 服务器中继，写入 Mac 的 BlackHole 虚拟声卡**，使任意 Mac 
 
 | 目录 | 运行端 | 内容 | 状态 |
 |---|---|---|---|
-| `server/` | 公网 Linux | Go 中继（module `remote-voice/server`，零依赖）+ `cmd/fakephone` 调试工具 + `internal/discovery` 局域网发现应答 | ✅ go test -race 全绿；**已部署 118.193.40.160**（见下） |
+| `server/` | 公网 Linux | Go 中继（module `remote-voice/server`，零依赖）+ `cmd/fakephone` 调试工具 + `internal/discovery` 局域网发现应答 | ✅ go test -race 全绿；**已部署 38.76.180.162**（见下） |
 | `mac-app-tauri/` | macOS | Rust/Tauri GUI（Tokio/rustls + cpal + Keychain），**唯一受支持 Mac 客户端**，pnpm 构建 | ✅ Rust 测试/clippy/前端/Linux bundle 通过；macOS 真机待验收 |
 | `android-app/` | Android | Kotlin 采音（PTT、多设备单激活、局域网扫描、本地/远程双地址） | ✅ assembleDebug 通过；真机验收进行中（见联测记录） |
 | `backup/mac-app/` | （已归档） | 早期 Python 客户端（GUI+CLI），PLAN-013 归档，仅参考实现 | 📦 协议变更不再同步 |
 
-## 当前状态（截至 2026-09-19）
+## 当前状态（截至 2026-12-14）
 
 ### 最近完成的重点
 
+0. **PLAN-046（公网中继迁移到 38.76.180.162）**：`voice.gpt60.com` 的 A 记录已指向新机；
+   新机以 `/opt/remote-voice` + 无登录系统用户 `remote-voice` 部署，Nginx 443 + Let's Encrypt
+   上线；`server/data/devices.json`（服务器密码哈希 + Mac 登记）从旧机迁移，客户端无需重新配对。
+   验证：`/healthz`、证书链与主机名、`/relay` 升级 101、真实 Mac 身份认证 + REGISTER + PING/PONG、
+   `certbot renew --dry-run`。部署步骤见 `deploy/voice.gpt60.com/README.md`。
 1. **PLAN-029（cert 弹层修复 + v4 公网部署）**：Mac 前端「服务器证书已更换」弹层
    两个按钮此前未绑定事件（PLAN-025 实现缺口，review
    `docs/dev/20260919-2110-REVIEW-4db249f-cert-changed-mac-client.md` 发现），
@@ -64,45 +69,51 @@ Linux 服务器中继，写入 Mac 的 BlackHole 虚拟声卡**，使任意 Mac 
 
 ### 遗留问题（按优先级）
 
-1. **云安全组放行（用户操作，卡住公网验收）**：118.193.40.160 的云控制台放行入站
-   **TCP 9432**（必须）+ **UDP 9432**（仅局域网扫描需要，公网可不放）。实测公网 TCP/UDP 均
-   被安全组拦截；服务器侧监听正常、主机无防火墙（ufw inactive、iptables ACCEPT）。
-   v4 已部署就绪，放行后即可三端公网联测。
-2. **真 Mac 端三端联测（v4）**：Mac 重新构建安装（`scripts/build-mac.sh`）→ 连
-   公网 118.193.40.160:9432（v4；注意 9-19 已换新证书，若 Mac 曾固定旧指纹会弹
-   「服务器证书已更换」，点「重新信任并连接」即可——**这同时完成 PLAN-025 遗留的
-   cert 弹层真机复核**）；Android 装新 APK，扫码或手填，输服务器密码。
+1. **新机公网联测（PLAN-046 后续）**：部署链路已用真实 Mac 身份经 HTTPS 验证（升级 101、
+   认证、REGISTER、PING/PONG）。Mac App 点一次重连（或重启 App）确认自动恢复；Android
+   真机按住说话确认 BlackHole 出声。新增 Mac 必须经
+   `ssh -N -L 19432:127.0.0.1:9432 root@38.76.180.162` 登记（9432 仅回环）。
+2. **旧机 118.193.40.160 处置**：仍在线且保留完整服务与证书，作为回滚；新机稳定后可停用。
 3. Tauri macOS 真机验收：Keychain、BlackHole 实际出声、签名/公证（沿用 PLAN-010 遗留）+
    辅助功能权限授权与 Fn→语音输入真机效果（PLAN-019）；两端必须安装新版。
 4. 音频演化方向（远期）：UDP+Opus+FEC、反向声道、波形真实数据源。
 
-## 部署机备忘（118.193.40.160，ubuntu@，免密 sudo）
+## 部署机备忘（38.76.180.162，root@）
 
-- 源码：`/home/ubuntu/services/`（**该目录即仓库根**，与开发机 rsync 同步；
-  **标准同步命令**（红灯⚠：`--exclude server/data/` 防止本地测试证书覆盖公网
-  证书——2026-09-19 实际踩过；禁用 `--delete`——曾险些误删 ThinkTime）：
-  ```
-  rsync -av --exclude ThinkTime --exclude .git --exclude node_modules \
-    --exclude target --exclude .gradle --exclude build --exclude dist \
-    --exclude local.properties --exclude server/data/ --exclude server/server \
-    ./ ubuntu@118.193.40.160:/home/ubuntu/services/
-  ```
-  然后服务器上 `cd server && go build -o server-linux . && sudo systemctl
-  restart remote-voice-server`。
-- 服务：`/home/ubuntu/services/server/server-linux` + systemd `remote-voice-server`
-  （User=ubuntu，WorkingDirectory=server/，`-addr :9432 -data ./data`，已 enable；
-  Description 已改 v4）。**v3 二进制备份**：`server-linux.v3.bak`（回滚用）。
-- **v4 已于 2026-09-19 21:16 部署**：启动横幅应为「客户端接入（共两样，别无其他）」。
-- 数据目录 `server/data/` 含 TLS 私钥与设备登记，勿删、勿被 rsync 覆盖。
-- 服务器 Go：apt 的 golang-go 1.22.2（满足 go.mod）。
-- 历史残留：services 根目录有 8 月旧部署文件（旧 server-linux、token.txt 等），未清理，
-  用户确认后可删。
-- 证书指纹（2026-09-19 起新）：`4701635ee29ce5cb2c24ae588c137f528d74c5d4119eed9045c3785e20f543c3`。
-  旧指纹 `d123ce4d…`（9-17 生成）已作废：9-19 rsync 误将开发机测试证书覆盖到
-  data/，处置为删除后让服务器自签新证书（私钥仅存服务器）。因公网 TCP 一直被
-  安全组拦截，预计没有客户端固定过旧指纹；若有，客户端点一次「重新信任并连接」即可。
+- **当前生产**：`voice.gpt60.com` → `38.76.180.162`，Nginx 443 + Let's Encrypt。
+- 目录：`/opt/remote-voice/`（`server/` + `deploy/`，`root:root`）；数据
+  `/opt/remote-voice/server/data/`（`remote-voice:remote-voice`，0700；含 `devices.json`
+  与自签证书，**勿覆盖**）。
+- 服务：systemd `remote-voice-server`（User=`remote-voice`，无登录系统用户），
+  `-addr 127.0.0.1:9432 -http-addr 127.0.0.1:19432 -data ./data`，已 enable；
+  单元见 [deploy/voice.gpt60.com/remote-voice-server.service](../deploy/voice.gpt60.com/remote-voice-server.service)。
+- **发布流程**（开发机）：`scripts/build-server.sh linux-amd64` →
+  `git archive HEAD server deploy` → `scp` 上传 → 解包并替换二进制；**不要 `git clone`**
+  （历史可能含敏感信息），**不要覆盖 `server/data/`**。详见
+  [deploy/voice.gpt60.com/README.md](../deploy/voice.gpt60.com/README.md)。
+- 证书：`/etc/letsencrypt/live/voice.gpt60.com/`；续期 hook
+  `/etc/letsencrypt/renewal-hooks/deploy/remote-voice-reload-nginx.sh`。该机 certbot 1.21
+  **不支持 `--run-deploy-hooks`**，验证用 `certbot renew --dry-run`。
+- 同机还有 `api.gpt60.com`（`gpt60.service`、用户 `gpt60`、目录 `/opt/services.agent`），
+  与本中继互不影响。该机**没有 ubuntu 用户**。
+- 端口：公网只开 80/443；9432/19432 仅回环。登记新 Mac：
+  `ssh -N -L 19432:127.0.0.1:9432 root@38.76.180.162`，Mac 填 `127.0.0.1:19432`。
 
-## 本机环境备忘（Linux 开发机）
+## 旧部署机（118.193.40.160，ubuntu@，仅回滚）
+
+- 源码 `/home/ubuntu/services/`（非 Git 仓库），systemd `remote-voice-server` +
+  drop-in `remote-voice-server.service.d/https.conf`，Nginx 站点与证书保留，**仍在运行**。
+- 回滚：`voice.gpt60.com` A 记录切回旧机；新机执行
+  `rm /etc/nginx/sites-enabled/voice.gpt60.com.conf && nginx -t && systemctl reload nginx`
+  并 `systemctl disable --now remote-voice-server`。
+- 旧自签证书指纹 `4701635e…`（仅历史参考；HTTPS 模式不使用 TOFU）。
+- 旧同步命令（rsync + `--exclude server/data/`）保留在 git 历史中，**今后以新机流程为准**。
+
+## 本机环境备忘（Linux 开发机，历史）
+
+> 2026-12-14 的 PLAN-046 部署在 **macOS 12.7.6 / go1.24.2 darwin/amd64** 上完成
+> （`scripts/build-server.sh linux-amd64` 交叉编译，产物 `server/dist/server-linux-amd64`）。
+> 下面为早期 Linux 开发机记录，仍适用于对应环境。
 
 - Go 工具链：`~/go-sdk/go`（go1.22.10）；Python：miniconda 3.12。
 - **Rust**：PATH 已在 `~/.bashrc`/`~/.profile` 末尾固定 `~/.cargo/bin` 优先（/usr/bin/cargo

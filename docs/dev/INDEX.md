@@ -331,3 +331,6 @@
 
 - **2026-12-13 05:20** | [PLAN-045-review-connection-and-fn.md](PLAN-045-review-connection-and-fn.md) → [PLAN-045-review-connection-and-fn-OUTCOME.md](PLAN-045-review-connection-and-fn-OUTCOME.md)
   逐项复核并修复九条评审意见。Android 目标失效时结束本轮传音，登录与桥接共用首次信任记录，修正重连计时、占用和重试提示。Mac 保留 Fn 设置，分离手机说话和本地按键状态。模拟器联调、WKWebView、Rust 和 Go 验证结果及一次未复现的焦点超时见结果文档。
+
+- **2026-12-14 04:15** | [PLAN-046-deploy-new-server.md](PLAN-046-deploy-new-server.md) → [PLAN-046-deploy-new-server-OUTCOME.md](PLAN-046-deploy-new-server-OUTCOME.md)
+  摘要：`voice.gpt60.com` 迁移到 `38.76.180.162`：`/opt/remote-voice` + 无登录系统用户 `remote-voice`，Nginx 443 + Let's Encrypt，`devices.json`（密码哈希 + Mac 登记）原样迁移，客户端免重新配对。验证 `/healthz`、证书链、`/relay` 101、真实 Mac 身份认证与 PING/PONG、续期 dry-run。旧机保留回滚；该机 certbot 1.21 不支持 `--run-deploy-hooks`，发布改用 `git archive` + `scp`。
