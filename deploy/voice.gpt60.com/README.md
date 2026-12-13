@@ -29,7 +29,7 @@
    scp /tmp/remote-voice.tar.gz server/dist/server-linux-amd64 root@38.76.180.162:/root/
 
    # 服务器
-   useradd --system --no-create-home --home-dir /opt/remote-voice --shell /usr/sbin/nologin remote-voice
+   id -u remote-voice >/dev/null 2>&1 || useradd --system --no-create-home --home-dir /opt/remote-voice --shell /usr/sbin/nologin remote-voice
    mkdir -p /opt/remote-voice
    tar -xzf /root/remote-voice.tar.gz -C /opt/remote-voice
    install -m 755 /root/server-linux-amd64 /opt/remote-voice/server/server-linux
