@@ -62,3 +62,16 @@
 1. Mac App 点一次重连（或重启）由用户侧确认；Android 真机复测 PTT → BlackHole。
 2. 新 Mac 登记必须经 `ssh -N -L 19432:127.0.0.1:9432 root@38.76.180.162`。
 3. 确认稳定后再决定旧机 `118.193.40.160` 是否停用。
+
+## 客户端切换（04:06，用户确认后执行）
+
+部署验证时发现 Mac App 仍持有迁移前建立的到旧机 `118.193.40.160:443` 的长连接，旧机日志显示
+手机桥接处于空闲（近 15 分钟无流量）。经用户确认后重启 Mac App：
+
+- Mac App（PID 43712）新连接为 `198.18.198.113 → 38.76.180.162:443`；新机日志
+  `mac authed` → `mac registered ... password=true`，`devices.json` 未被改写（mtime 仍 03:49，
+  `password_hash` 与旧机逐字一致）。
+- 手机随旧桥接断开自动重连到新机：`phone logged in` → `bridged ... ↔ mac="MacdeMacBook-Pro"`，
+  同一窗口 `stats role=phone audio_frames=88 audio_bytes=168960`，说明音频已在新链路上传输。
+- 旧机侧来自本 Mac 的连接数归零；旧机日志仅有手机发现目标不在线的重连记录。
+- 仍待人工确认：Mac 端 BlackHole 实际出声与手机按住说话的完整 PTT 闭环（服务器侧已见音频帧）。
