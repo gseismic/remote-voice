@@ -114,6 +114,11 @@ Linux 服务器中继，写入 Mac 的 BlackHole 虚拟声卡**，使任意 Mac 
 > （`scripts/build-server.sh linux-amd64` 交叉编译，产物 `server/dist/server-linux-amd64`）。
 > 下面为早期 Linux 开发机记录，仍适用于对应环境。
 
+- **Mac 客户端构建（2026-12-14，PLAN-047）**：根卷空间紧张，统一用
+  `scripts/build-mac.sh --build-dir /Volumes/data2609/remote-voice-build`；中间文件与 `.app`/dmg
+  都在该外接卷（构建日志 `build.log` 同目录）。外部目录**首次必须空白**——搬移旧 `src-tauri/target`
+  会因 Tauri 记录绝对路径而报 `app_hide.toml` 缺失；后续构建可增量复用。
+
 - Go 工具链：`~/go-sdk/go`（go1.22.10）；Python：miniconda 3.12。
 - **Rust**：PATH 已在 `~/.bashrc`/`~/.profile` 末尾固定 `~/.cargo/bin` 优先（/usr/bin/cargo
   1.75 过旧，edition2024 编译失败）；cargo 已配 rsproxy 镜像（`~/.cargo/config.toml`，

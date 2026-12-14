@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # 构建 macOS 客户端（Tauri 2：pnpm + Rust）。⚠️ 只能在 Mac 上运行。
-# 用法: scripts/build-mac.sh [--debug] [--no-install]
+# 用法: scripts/build-mac.sh [--debug] [--no-install] [--build-dir <目录>]
 #   --debug      构建调试版（更快，适合日常自用验证）
 #   --no-install 只构建不安装（默认构建完成后装入 /Applications——
 #                只构建不装很容易跑的还是旧版 App，故默认安装）
+#   --build-dir  中间文件目录（Cargo target 与临时目录），目录必须已存在；
+#                本机空间不足时指向外接卷，例如
+#                --build-dir /Volumes/data2609/remote-voice-build
 #   （--install 仍被接受，与默认行为一致，保持旧用法兼容）
-# 产物：src-tauri/target/release/bundle/macos/Remote Voice.app 与 dmg。
+# 产物：<build-dir>/target 或 src-tauri/target 下的 <模式>/bundle/macos/Remote Voice.app 与 dmg。
 set -euo pipefail
 cd "$(dirname "$0")/../mac-app-tauri"
 
@@ -17,14 +20,41 @@ fi
 
 BUILD_MODE="release"
 DO_INSTALL=1
-for arg in "$@"; do
-  case "$arg" in
+BUILD_DIR=""
+while (( $# > 0 )); do
+  case "$1" in
     --debug) BUILD_MODE="debug" ;;
     --install) DO_INSTALL=1 ;;
     --no-install) DO_INSTALL=0 ;;
-    *) echo "未知参数: $arg（可选 --debug --no-install）" >&2; exit 1 ;;
+    --build-dir)
+      [[ $# -ge 2 && -n "$2" ]] || {
+        echo "错误：--build-dir 需要目录参数" >&2
+        exit 1
+      }
+      BUILD_DIR="$2"
+      shift
+      ;;
+    *) echo "未知参数: ${1}（可选 --debug --no-install --build-dir <目录>）" >&2; exit 1 ;;
   esac
+  shift
 done
+
+if [[ -n "$BUILD_DIR" ]]; then
+  # 目录必须已存在：外接卷未挂载时，不要在根卷 /Volumes 下静默误建同名目录
+  [[ -d "$BUILD_DIR" ]] || {
+    echo "错误：构建目录不存在：${BUILD_DIR}（外接卷未挂载？请先挂载并创建该目录）" >&2
+    exit 1
+  }
+  BUILD_DIR=$(cd "$BUILD_DIR" && pwd)
+  mkdir -p "$BUILD_DIR/tmp"
+  export CARGO_TARGET_DIR="$BUILD_DIR/target"
+  export TMPDIR="$BUILD_DIR/tmp"
+fi
+
+TARGET_ROOT="src-tauri/target"
+if [[ -n "${CARGO_TARGET_DIR:-}" ]]; then
+  TARGET_ROOT="$CARGO_TARGET_DIR"
+fi
 
 command -v pnpm >/dev/null 2>&1 || {
   echo "错误：未找到 pnpm。安装：corepack enable 或 brew install pnpm" >&2
@@ -44,6 +74,9 @@ if (( RUSTC_MAJOR < 1 )) || (( RUSTC_MAJOR == 1 && RUSTC_MINOR < 88 )); then
   exit 1
 fi
 echo "==> 工具链：pnpm $(pnpm --version) / rustc $RUSTC_VER / 模式 $BUILD_MODE"
+if [[ -n "$BUILD_DIR" ]]; then
+  echo "==> 中间文件：${CARGO_TARGET_DIR}（TMPDIR=${TMPDIR}）"
+fi
 
 echo "==> pnpm install（首次会下载前端依赖）"
 pnpm install --frozen-lockfile
@@ -56,8 +89,8 @@ else
   pnpm tauri build
 fi
 
-APP="src-tauri/target/$BUILD_MODE/bundle/macos/Remote Voice.app"
-DMG=$(ls src-tauri/target/$BUILD_MODE/bundle/dmg/*.dmg 2>/dev/null | head -1 || true)
+APP="$TARGET_ROOT/$BUILD_MODE/bundle/macos/Remote Voice.app"
+DMG=$(ls "$TARGET_ROOT/$BUILD_MODE/bundle/dmg/"*.dmg 2>/dev/null | head -1 || true)
 
 echo
 echo "产物："

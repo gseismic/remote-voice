@@ -36,6 +36,16 @@ pnpm run tauri build
 
 `pnpm run tauri build` 会按当前平台生成安装包。签名和公证需要用户自己的 Apple 开发者环境；Linux 只能验证 Rust 核心和 Tauri 构建流程，不能替代 macOS 安装、Keychain 与音频验收。
 
+本机空间不足时，用统一脚本把编译中间文件放到外接卷（目录须已存在，避免卷未挂载时误建）：
+
+```bash
+../scripts/build-mac.sh --build-dir /Volumes/data2609/remote-voice-build
+```
+
+该模式令 `CARGO_TARGET_DIR=<目录>/target`、`TMPDIR=<目录>/tmp`，`.app` 与 dmg 也生成在 `<目录>/target/<模式>/bundle/`，不占根卷。不加 `--build-dir` 时行为与上面 `pnpm run tauri build` 相同。
+
+注意：该目录首次使用应为空白，**不要**把本机已有的 `src-tauri/target` 直接搬进去。Tauri 构建脚本会记录旧的绝对路径，搬移后增量构建会报找不到 `.../target/.../out/permissions/...`；空间不足时让脚本在新目录全量构建即可，之后的构建就能增量复用。
+
 ## 本地数据
 
 - 本机设备身份：优先保存到 macOS Keychain 的 `remote-voice / device-identity`；Keychain 不可用时回落到 `~/.config/remote-voice/device.json`。

@@ -334,3 +334,6 @@
 
 - **2026-12-14 04:15** | [PLAN-046-deploy-new-server.md](PLAN-046-deploy-new-server.md) → [PLAN-046-deploy-new-server-OUTCOME.md](PLAN-046-deploy-new-server-OUTCOME.md)
   摘要：`voice.gpt60.com` 迁移到 `38.76.180.162`：`/opt/remote-voice` + 无登录系统用户 `remote-voice`，Nginx 443 + Let's Encrypt，`devices.json`（密码哈希 + Mac 登记）原样迁移，客户端免重新配对。验证 `/healthz`、证书链、`/relay` 101、真实 Mac 身份认证与 PING/PONG、续期 dry-run；用户确认后重启 Mac App，手机自动重桥到新机并有音频帧。旧机保留回滚；该机 certbot 1.21 不支持 `--run-deploy-hooks`，发布改用 `git archive` + `scp`。
+
+- **2026-12-14 15:48** | [PLAN-047-mac-external-build-dir.md](PLAN-047-mac-external-build-dir.md) → [PLAN-047-mac-external-build-dir-OUTCOME.md](PLAN-047-mac-external-build-dir-OUTCOME.md)
+  摘要：`scripts/build-mac.sh` 新增 `--build-dir`，Cargo target/TMPDIR/.app/dmg 全部放外接卷；根卷无 target 残留。release 构建 18m53s，安装 `/Applications/Remote Voice.app`（二进制 `069d6861…`），连上新中继并完成手机重桥。记录 bash 3.2 变量紧邻全角括号的 unbound 修复，以及搬移旧 target 导致 Tauri 绝对路径失效的处置。
