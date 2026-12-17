@@ -4,6 +4,7 @@ mod controller;
 mod history;
 mod identity;
 mod keyinject;
+mod power;
 mod protocol;
 mod relay;
 mod secrets;

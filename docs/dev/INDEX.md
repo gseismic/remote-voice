@@ -337,3 +337,6 @@
 
 - **2026-12-14 15:48** | [PLAN-047-mac-external-build-dir.md](PLAN-047-mac-external-build-dir.md) → [PLAN-047-mac-external-build-dir-OUTCOME.md](PLAN-047-mac-external-build-dir-OUTCOME.md)
   摘要：`scripts/build-mac.sh` 新增 `--build-dir`，Cargo target/TMPDIR/.app/dmg 全部放外接卷；根卷无 target 残留。release 构建 18m53s，安装 `/Applications/Remote Voice.app`（二进制 `069d6861…`），连上新中继并完成手机重桥。记录 bash 3.2 变量紧邻全角括号的 unbound 修复，以及搬移旧 target 导致 Tauri 绝对路径失效的处置。
+
+- **2026-12-18 03:27** | [PLAN-048-mac-prevent-idle-sleep.md](PLAN-048-mac-prevent-idle-sleep.md) → [PLAN-048-mac-prevent-idle-sleep-OUTCOME.md](PLAN-048-mac-prevent-idle-sleep-OUTCOME.md)
+  摘要：Mac 客户端新增 IOKit `PreventUserIdleSystemSleep` 断言，在 `connecting/registered/bridged/reconnecting` 期间阻止系统空闲睡眠（允许显示器休眠），`stopped/fatal`/断开/退出时释放。Rust 34 项测试通过，release 构建并安装到 `/Applications/Remote Voice.app`（SHA-256 `7476d070…`）；真机验证 `pmset -g` 显示 `sleep prevented by remote-voice-tauri`、`PreventUserIdleDisplaySleep=0`，退出后断言释放并断开中继，重新启动后在线。

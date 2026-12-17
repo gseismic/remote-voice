@@ -1,6 +1,6 @@
 # 交接文档 (HANDOFF)
 
-更新时间：2026-12-14 04:10 (UTC+8)
+更新时间：2026-12-18 03:20 (UTC+8)
 
 ## 项目背景（零上下文可读）
 
@@ -21,7 +21,7 @@ Linux 服务器中继，写入 Mac 的 BlackHole 虚拟声卡**，使任意 Mac 
 | 目录 | 运行端 | 内容 | 状态 |
 |---|---|---|---|
 | `server/` | 公网 Linux | Go 中继（module `remote-voice/server`，零依赖）+ `cmd/fakephone` 调试工具 + `internal/discovery` 局域网发现应答 | ✅ go test -race 全绿；**已部署 38.76.180.162**（见下） |
-| `mac-app-tauri/` | macOS | Rust/Tauri GUI（Tokio/rustls + cpal + Keychain），**唯一受支持 Mac 客户端**，pnpm 构建 | ✅ Rust 测试/clippy/前端/Linux bundle 通过；macOS 真机待验收 |
+| `mac-app-tauri/` | macOS | Rust/Tauri GUI（Tokio/rustls + cpal + Keychain），**唯一受支持 Mac 客户端**，pnpm 构建 | ✅ Rust 测试/clippy/前端/Linux bundle 通过；macOS 真机待验收；中继活跃期间阻止系统空闲休眠（PLAN-048） |
 | `android-app/` | Android | Kotlin 采音（PTT、多设备单激活、局域网扫描、本地/远程双地址） | ✅ assembleDebug 通过；真机验收进行中（见联测记录） |
 | `backup/mac-app/` | （已归档） | 早期 Python 客户端（GUI+CLI），PLAN-013 归档，仅参考实现 | 📦 协议变更不再同步 |
 
@@ -29,7 +29,16 @@ Linux 服务器中继，写入 Mac 的 BlackHole 虚拟声卡**，使任意 Mac 
 
 ### 最近完成的重点
 
-0. **PLAN-046（公网中继迁移到 38.76.180.162）**：`voice.gpt60.com` 的 A 记录已指向新机；
+0. **PLAN-048（Mac 中继期间阻止系统空闲休眠）**：根因是本机 `pmset sleep 1`（空闲约
+   1 分钟进入系统睡眠）且 Mac 客户端只在手机建桥后由 BlackHole 音频上下文顺带持有
+   防休眠断言；手机断开/未连接时系统很快睡眠，服务器读超时断开 Mac，Android 持续
+   收到 `invalid-target / target not online`。新增 `power.rs` 以 IOKit
+   `PreventUserIdleSystemSleep` 断言在 `connecting/registered/bridged/reconnecting`
+   期间保持系统唤醒（允许显示器休眠），`stopped/fatal`/断开/退出时释放；合盖或手动
+   睡眠仍会断开。新版已安装并验证：本机仍为 `sleep 1`，运行中 `pmset -g` 显示
+   `sleep prevented by remote-voice-tauri`，退出后断言释放；详见
+   `docs/dev/PLAN-048-mac-prevent-idle-sleep-OUTCOME.md`。
+1. **PLAN-046（公网中继迁移到 38.76.180.162）**：`voice.gpt60.com` 的 A 记录已指向新机；
    新机以 `/opt/remote-voice` + 无登录系统用户 `remote-voice` 部署，Nginx 443 + Let's Encrypt
    上线；`server/data/devices.json`（服务器密码哈希 + Mac 登记）从旧机迁移，客户端无需重新配对。
    验证：`/healthz`、证书链与主机名、`/relay` 升级 101、真实 Mac 身份认证 + REGISTER + PING/PONG、

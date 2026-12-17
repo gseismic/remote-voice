@@ -5,6 +5,7 @@ use crate::identity;
 use crate::keyinject::{
     accessibility_trusted, install_fn_release_tap, request_accessibility, InjectMode, KeyInjector,
 };
+use crate::power::{status_keeps_awake, IdleSleepGuard};
 use crate::relay::{Registration, RelayClient, RelayClientOptions, RelayEvent};
 use crate::secrets;
 use crate::storage::SystemKeychain;
@@ -114,6 +115,8 @@ pub struct AppController {
     client: Mutex<Option<Arc<RelayClient>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
     app: Mutex<Option<AppHandle>>,
+    /// 中继连接活跃期间持有，阻止系统空闲休眠（允许显示器休眠）
+    idle_sleep_guard: Mutex<Option<IdleSleepGuard>>,
     injector: Arc<KeyInjector>,
     inject_warned: std::sync::atomic::AtomicBool,
 }
@@ -150,6 +153,7 @@ impl AppController {
             client: Mutex::new(None),
             thread: Mutex::new(None),
             app: Mutex::new(None),
+            idle_sleep_guard: Mutex::new(None),
             injector: Arc::new(KeyInjector::new()),
             inject_warned: std::sync::atomic::AtomicBool::new(false),
             config_dir,
@@ -307,6 +311,29 @@ impl AppController {
         let _lifecycle_guard = self.lifecycle_lock.lock().ok();
         self.stop_client();
         self.injector.release();
+        self.release_idle_sleep_guard();
+    }
+
+    /// 按连接状态同步空闲睡眠断言：连接活跃时获取，停止/致命错误时释放。
+    fn sync_idle_sleep_guard(&self, status: &str) {
+        let want = status_keeps_awake(status);
+        let Ok(mut guard) = self.idle_sleep_guard.lock() else {
+            return;
+        };
+        if want && guard.is_none() {
+            match IdleSleepGuard::acquire() {
+                Ok(acquired) => *guard = Some(acquired),
+                Err(error) => eprintln!("阻止系统空闲休眠失败：{error}"),
+            }
+        } else if !want && guard.is_some() {
+            *guard = None;
+        }
+    }
+
+    fn release_idle_sleep_guard(&self) {
+        if let Ok(mut guard) = self.idle_sleep_guard.lock() {
+            *guard = None;
+        }
     }
 
     #[allow(clippy::too_many_arguments)] // Tauri command 参数须扁平供前端按名调用
@@ -729,8 +756,12 @@ impl AppController {
         if *state == before {
             return;
         }
+        let status_changed = state.status != before.status;
         let snapshot = state.clone();
         drop(state);
+        if status_changed {
+            self.sync_idle_sleep_guard(&snapshot.status);
+        }
         let Some(app) = self.app.lock().ok().and_then(|app| app.clone()) else {
             return;
         };
@@ -746,6 +777,7 @@ impl Drop for AppController {
     fn drop(&mut self) {
         self.injector.release();
         self.stop_client();
+        self.release_idle_sleep_guard();
     }
 }
 
@@ -1077,6 +1109,35 @@ mod tests {
         assert_eq!(state, failed);
         state.audio_error.clear();
         assert_ne!(state, failed);
+    }
+
+    #[test]
+    fn idle_sleep_guard_follows_active_relay_status() {
+        // 测试目的：连接活跃期间阻止空闲休眠，等待手机/重连保持，停止/失败/断开释放。
+        let dir = tempdir().unwrap();
+        let mut config = AppConfig::default();
+        config.apply_defaults();
+        let controller = AppController::from_config(dir.path().to_owned(), config, None);
+        let holding = || {
+            controller
+                .idle_sleep_guard
+                .lock()
+                .map(|guard| guard.is_some())
+                .unwrap_or(false)
+        };
+        assert!(!holding());
+        for status in ["connecting", "registered", "bridged", "reconnecting"] {
+            controller.update_state(|state| state.status = status.into());
+            assert!(holding(), "{status} 应持有空闲睡眠断言");
+        }
+        for status in ["stopped", "fatal"] {
+            controller.update_state(|state| state.status = status.into());
+            assert!(!holding(), "{status} 应释放空闲睡眠断言");
+        }
+        controller.update_state(|state| state.status = "bridged".into());
+        assert!(holding());
+        controller.release_idle_sleep_guard();
+        assert!(!holding());
     }
 
     #[test]
