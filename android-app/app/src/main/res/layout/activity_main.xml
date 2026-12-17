@@ -51,6 +51,24 @@
                 android:textSize="9sp" />
         </LinearLayout>
 
+        <!-- 版本徽标：显著常驻，文本由 BuildConfig 在运行时填入（PLAN-049） -->
+        <TextView
+            android:id="@+id/text_version"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_capsule"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingStart="8dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="4dp"
+            android:textColor="@color/rv_tx"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
         <Button
             android:id="@+id/btn_stop_service"
             android:layout_width="wrap_content"

@@ -82,6 +82,9 @@ class MainActivity : Activity() {
         btnStop = findViewById(R.id.btn_stop_service)
         macsRow = findViewById(R.id.devices_row)
         pttBtn = findViewById(R.id.btn_ptt)
+        // 主界面顶部常驻显示版本号，直接取构建配置，避免与应用版本脱节（PLAN-049）
+        findViewById<TextView>(R.id.text_version).text =
+            getString(R.string.version_badge, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
 
         renderMacs()
 

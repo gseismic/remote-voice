@@ -340,3 +340,6 @@
 
 - **2026-12-18 03:27** | [PLAN-048-mac-prevent-idle-sleep.md](PLAN-048-mac-prevent-idle-sleep.md) → [PLAN-048-mac-prevent-idle-sleep-OUTCOME.md](PLAN-048-mac-prevent-idle-sleep-OUTCOME.md)
   摘要：Mac 客户端新增 IOKit `PreventUserIdleSystemSleep` 断言，在 `connecting/registered/bridged/reconnecting` 期间阻止系统空闲睡眠（允许显示器休眠），`stopped/fatal`/断开/退出时释放。Rust 34 项测试通过，release 构建并安装到 `/Applications/Remote Voice.app`（SHA-256 `7476d070…`）；真机验证 `pmset -g` 显示 `sleep prevented by remote-voice-tauri`、`PreventUserIdleDisplaySleep=0`，退出后断言释放并断开中继，重新启动后在线。
+
+- **2026-12-18 04:07** | [PLAN-049-android-version-display.md](PLAN-049-android-version-display.md) → [PLAN-049-android-version-display-OUTCOME.md](PLAN-049-android-version-display-OUTCOME.md)
+  摘要：Android 主界面顶部品牌栏常驻显示 `BuildConfig` 版本徽标（`v0.2.1 (3)`），版本提升为 0.2.1（versionCode 3）。`assembleDebug`/`lintDebug` 通过（0 错误、56 警告），APK SHA-256 `c0d5576c…`；已覆盖安装到 Redmi 真机并确认界面显示版本号，原应用数据与 Mac 条目保留。
