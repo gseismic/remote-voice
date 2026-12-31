@@ -1,7 +1,7 @@
 {
   "name": "remote-voice-mac-tauri",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.4.1",
   "type": "module",
   "packageManager": "pnpm@10.5.2",
   "scripts": {

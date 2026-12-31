@@ -1,6 +1,6 @@
 [package]
 name = "remote-voice-tauri"
-version = "0.4.0"
+version = "0.4.1"
 description = "remote-voice Rust/Tauri Mac client"
 authors = ["remote-voice"]
 edition = "2021"

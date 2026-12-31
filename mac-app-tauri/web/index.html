@@ -30,10 +30,11 @@
             <h2 id="signal-title">配对</h2>
           <p class="server-line" id="server-summary">尚未配置服务器</p>
           </div>
-          <div class="secret-display">
+          <div class="secret-display" id="legacy-secret">
             <span class="secret-code" id="password-code">未设置</span>
           </div>
           <div class="signal-actions">
+            <button class="button button-accent" id="allow-voice" hidden>允许远程语音</button>
             <button class="button button-accent" id="btn-show-password" title="显示服务器密码">
               <i data-lucide="eye" aria-hidden="true"></i><span>显示密码</span>
             </button>
@@ -182,6 +183,7 @@
         </div>
         <p class="modal-error" id="settings-error" hidden></p>
         <div class="modal-footer">
+          <button class="text-button text-danger" id="reset-pairing" hidden>重置配对</button>
           <button class="text-button text-danger" id="clear-trust" title="忘记本机保存的该服务器证书记录，下次连接重新接受">
             <i data-lucide="shield-off" aria-hidden="true"></i><span>清除服务器信任</span>
           </button>
@@ -207,7 +209,7 @@
           </button>
         </div>
         <div class="qr-box" id="qr-box" aria-label="配对二维码"></div>
-        <p class="qr-hint">手机端「＋ 添加 → 扫码配对」对准本二维码；内含服务器地址与密码</p>
+        <p class="qr-hint" id="qr-hint">手机端「＋ 添加 → 扫码配对」对准本二维码；内含服务器地址与密码</p>
         <p class="qr-secret" id="qr-secret"></p>
       </div>
     </div>

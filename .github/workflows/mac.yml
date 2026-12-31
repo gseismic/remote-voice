@@ -1,0 +1,43 @@
+name: macOS 通用安装包
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: mac-app-tauri
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 安装工具链并验证
+        run: |
+          npm install -g pnpm@10.5.2
+          pnpm install --frozen-lockfile
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          pnpm build
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+      - name: 构建并验证双架构应用
+        run: |
+          pnpm tauri build --target universal-apple-darwin --bundles app
+          cd src-tauri/target/universal-apple-darwin/release/bundle/macos
+          app="Remote Voice.app"
+          bin=$(defaults read "$PWD/$app/Contents/Info" CFBundleExecutable)
+          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/$bin"
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Remote-Voice-Mac.zip"
+          shasum -a 256 "$RUNNER_TEMP/Remote-Voice-Mac.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: remote-voice-macos
+          path: ${{ runner.temp }}/Remote-Voice-Mac.zip
+          retention-days: 7

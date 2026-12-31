@@ -2,6 +2,7 @@ use crate::audio::{self, AudioSink, CpalSink, SinkStats};
 use crate::config::{self, AppConfig};
 use crate::history::{self, HistoryEntry};
 use crate::identity;
+use crate::pairing::Pairing;
 use crate::keyinject::{
     accessibility_trusted, install_fn_release_tap, request_accessibility, InjectMode, KeyInjector,
 };
@@ -48,6 +49,8 @@ pub struct AppState {
     /// fatal 事件的机器可读代码（如 cert-changed）；前端据此渲染专用恢复 UI
     pub fatal_code: String,
     pub server: String,
+    pub personal: bool,
+    pub remote_allowed: bool,
     pub name: String,
     pub audio_device: String,
     /// 服务器密码是否已设置（密码本身永不进入 AppState）
@@ -75,6 +78,8 @@ impl AppState {
             detail: String::new(),
             fatal_code: String::new(),
             server: config.server.clone(),
+            personal: config::personal(&config.server),
+            remote_allowed: config.remote_allowed,
             name: config.name.clone(),
             audio_device: config.audio_device.clone(),
             password_set,
@@ -183,7 +188,23 @@ impl AppController {
             .lifecycle_lock
             .lock()
             .map_err(|_| CommandError::new("lifecycle-lock", "连接生命周期锁已损坏"))?;
+        if self.snapshot()?.personal {
+            self.persist_permission(true)?;
+        }
         self.connect_inner()
+    }
+
+    fn persist_permission(&self, allowed: bool) -> Result<(), CommandError> {
+        let mut config = self.config.lock()
+            .map_err(|_| CommandError::new("config-lock", "配置状态锁已损坏"))?;
+        let mut next = config.clone();
+        next.remote_allowed = allowed;
+        config::save_to(&self.config_dir.join("config.json"), &next)
+            .map_err(|e| CommandError::new("config-write", e.to_string()))?;
+        *config = next;
+        drop(config);
+        self.update_state(|s| s.remote_allowed = allowed);
+        Ok(())
     }
 
     fn connect_inner(self: &Arc<Self>) -> Result<(), CommandError> {
@@ -205,20 +226,33 @@ impl AppController {
         };
         config::parse_server(&config.server)
             .map_err(|error| CommandError::new("invalid-server", error.to_string()))?;
-        let device = identity::load_or_create()
-            .map_err(|error| CommandError::new("device-identity", error.to_string()))?;
+        let (device_id, device_key, password_hash) = if config::personal(&config.server) {
+            if !config.remote_allowed {
+                return Err(CommandError::new("disabled", "请先允许远程语音"));
+            }
+            let pair = Pairing::load(&self.config_dir, false)
+                .map_err(|e| CommandError::new("pairing", e))?;
+            (pair.id(), pair.key, secrets::hash_of(&pair.secret))
+        } else {
+            let device = identity::load_or_create()
+                .map_err(|error| CommandError::new("device-identity", error.to_string()))?;
+            let hash = self.password_hash.lock()
+                .map_err(|_| CommandError::new("state-lock", "服务器密码状态锁已损坏"))?
+                .clone();
+            (device.device_id, device.device_key, hash)
+        };
         let tls_mode = config::tls_mode(&config.server);
         let fingerprint = match tls_mode {
             config::TlsMode::Strict | config::TlsMode::Https => String::new(),
             _ => config::trusted_fingerprint(&config, &config.server),
         };
         let registration = Registration {
-            name: state.name.clone(),
-            password_hash: self
-                .password_hash
-                .lock()
-                .map_err(|_| CommandError::new("state-lock", "服务器密码状态锁已损坏"))?
-                .clone(),
+            name: if state.personal && state.name.trim().is_empty() {
+                format!("Mac {}", &device_id[5..11])
+            } else {
+                state.name.clone()
+            },
+            password_hash,
         };
         let sink: Arc<dyn AudioSink> = Arc::new(CpalSink::new(state.audio_device.clone()));
         let weak = Arc::downgrade(self);
@@ -241,8 +275,8 @@ impl AppController {
             fingerprint,
             tls_mode,
             auto_reconnect: config.auto_reconnect,
-            device_id: device.device_id,
-            device_key: device.device_key,
+            device_id,
+            device_key,
             registration,
             sink,
             events,
@@ -278,15 +312,26 @@ impl AppController {
         Ok(())
     }
 
-    pub fn disconnect(&self) {
-        let _lifecycle_guard = self.lifecycle_lock.lock().ok();
-        self.injector.release();
+    pub fn disconnect(&self) -> Result<(), CommandError> {
+        let _lifecycle_guard = self.lifecycle_lock.lock()
+            .map_err(|_| CommandError::new("lifecycle-lock", "连接生命周期锁已损坏"))?;
+        self.stop_inner();
+        if self.snapshot()?.personal {
+            self.persist_permission(false)?;
+        }
+        Ok(())
+    }
+
+    fn stop_inner(&self) {
         self.stop_client();
+        self.injector.release();
         self.update_state(|state| {
             state.status = "stopped".to_string();
             state.detail.clear();
             state.fatal_code.clear();
             state.talking = false;
+            state.peer_name.clear();
+            state.fatal_code.clear();
         });
     }
 
@@ -380,6 +425,9 @@ impl AppController {
                 .config
                 .lock()
                 .map_err(|_| CommandError::new("config-lock", "配置状态锁已损坏"))?;
+            if config::personal(&server) != config::personal(&config.server) {
+                config.remote_allowed = false;
+            }
             config.server = server.clone();
             config.name = name.clone();
             config.audio_device = audio_device.clone();
@@ -390,6 +438,10 @@ impl AppController {
                 .map_err(|error| CommandError::new("config-write", error.to_string()))?;
         }
         self.update_state(|state| {
+            if state.personal != config::personal(&server) {
+                state.remote_allowed = false;
+            }
+            state.personal = config::personal(&server);
             state.server = server.clone();
             state.name = name.clone();
             state.audio_device = audio_device.clone();
@@ -401,7 +453,9 @@ impl AppController {
         });
         self.inject_warned
             .store(false, std::sync::atomic::Ordering::Relaxed);
-        if active {
+        if current_state.personal != config::personal(&server) {
+            self.stop_inner();
+        } else if active {
             self.connect_inner()?;
         }
         self.snapshot()
@@ -474,10 +528,23 @@ impl AppController {
     /// 手机扫码配对载荷包含中继地址、密码和本机持久设备 ID。
     /// 需要密码原文，只在用户显式出示二维码时从 Keychain 读取。
     pub fn get_pairing_payload(&self) -> Result<String, CommandError> {
+        let _guard = self.lifecycle_lock.lock()
+            .map_err(|_| CommandError::new("lifecycle-lock", "连接生命周期锁已损坏"))?;
+        let state = self.snapshot()?;
+        if state.personal {
+            if !state.remote_allowed {
+                return Err(CommandError::new("disabled", "请先允许远程语音"));
+            }
+            let pair = Pairing::load(&self.config_dir, false)
+                .map_err(|e| CommandError::new("pairing", e))?;
+            let authority = config::server_key(&state.server)
+                .map_err(|e| CommandError::new("invalid-server", e.to_string()))?;
+            return Ok(format!("rvp://{authority}?s={}&d={}&n={}",
+                pair.secret, pair.id(), urlencode(&state.name)));
+        }
         let password = secrets::load_system(&self.config_dir).ok_or_else(|| {
             CommandError::new("password-missing", "请先在连接设置里设置服务器密码")
         })?;
-        let state = self.snapshot()?;
         let authority = config::server_key(&state.server)
             .map_err(|error| CommandError::new("invalid-server", error.to_string()))?;
         let device = identity::load_or_create()
@@ -578,6 +645,9 @@ impl AppController {
     }
 
     fn update_registration(&self) {
+        if self.snapshot().map(|s| s.personal).unwrap_or(true) {
+            return;
+        }
         let (client, state, password_hash) = match (
             self.client.lock().ok().and_then(|client| client.clone()),
             self.state.lock().ok().map(|state| state.clone()),
@@ -848,8 +918,21 @@ pub fn connect(state: State<'_, Arc<AppController>>) -> Result<AppState, Command
 }
 
 #[tauri::command]
+pub fn reset_pairing(state: State<'_, Arc<AppController>>) -> Result<AppState, CommandError> {
+    let _guard = state.lifecycle_lock.lock()
+        .map_err(|_| CommandError::new("lifecycle-lock", "连接生命周期锁已损坏"))?;
+    if !state.snapshot()?.personal {
+        return Err(CommandError::new("pairing", "仅适用于个人配对"));
+    }
+    state.stop_inner();
+    state.persist_permission(false)?;
+    Pairing::load(&state.config_dir, true).map_err(|e| CommandError::new("pairing", e))?;
+    state.snapshot()
+}
+
+#[tauri::command]
 pub fn disconnect(state: State<'_, Arc<AppController>>) -> Result<AppState, CommandError> {
-    state.disconnect();
+    state.disconnect()?;
     state.snapshot()
 }
 
@@ -980,7 +1063,7 @@ pub fn run_tauri() {
             }
             if setup_controller
                 .snapshot()
-                .map(|state| !state.server.trim().is_empty())
+                .map(|state| !state.personal || state.remote_allowed)
                 .unwrap_or(false)
             {
                 let _ = setup_controller.connect();
@@ -1005,6 +1088,7 @@ pub fn run_tauri() {
             set_server_password,
             clear_server_password,
             get_pairing_payload,
+            reset_pairing,
             list_audio_devices,
             clear_history,
             clear_server_trust,
@@ -1138,6 +1222,19 @@ mod tests {
         assert!(holding());
         controller.release_idle_sleep_guard();
         assert!(!holding());
+    }
+
+    #[test]
+    fn permission_persists_and_disabled_qr_is_blocked() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctl = AppController::from_config(dir.path().to_owned(), AppConfig::default(), None);
+        let file = dir.path().join("config.json");
+        assert!(ctl.get_pairing_payload().is_err());
+        ctl.persist_permission(true).unwrap();
+        assert!(config::load_from(&file).unwrap().remote_allowed);
+        ctl.disconnect().unwrap();
+        assert!(!config::load_from(&file).unwrap().remote_allowed);
+        assert!(ctl.get_pairing_payload().is_err());
     }
 
     #[test]

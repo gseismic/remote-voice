@@ -30,6 +30,8 @@ const fallbackState = {
   detail: "等待连接",
   fatal_code: "",
   server: "",
+  personal: true,
+  remote_allowed: false,
   name: "",
   audio_device: "BlackHole",
   password_set: false,
@@ -169,17 +171,20 @@ function renderEvents() {
 
 function renderConnectButton() {
   const button = $("connect-toggle");
-  const connected = statusIsConnected(state.status);
+  const connected = state.personal ? state.remote_allowed : statusIsConnected(state.status);
+  const title = state.personal
+    ? (connected ? "关闭远程语音" : "允许远程语音")
+    : (connected ? "断开" : "连接");
   button.classList.toggle("is-disconnect", connected);
-  button.setAttribute("aria-label", connected ? "断开连接" : "连接服务器");
-  if (lastConnectIconState === connected) return;
-  lastConnectIconState = connected;
+  button.setAttribute("aria-label", title);
+  if (lastConnectIconState === title) return;
+  lastConnectIconState = title;
   button.replaceChildren();
   const icon = document.createElement("i");
   icon.dataset.lucide = connected ? "power-off" : "power";
   icon.setAttribute("aria-hidden", "true");
   const label = document.createElement("span");
-  label.textContent = connected ? "断开" : "连接";
+  label.textContent = title;
   button.append(icon, label);
   renderIcons();
 }
@@ -234,6 +239,7 @@ function renderAudioMeter(status) {
 }
 
 function render(next) {
+  const previousStatus = state.status;
   state = { ...fallbackState, ...next };
   const status = state.status || "stopped";
   const cluster = $("status-cluster");
@@ -251,7 +257,28 @@ function render(next) {
       : status === "bridged" ? "手机已连接" : "手机未连接",
   );
   // 配对动作可用性：需要已设置的服务器密码 + 可解析的服务器地址
-  const pairingReady = Boolean(state.password_set && pairingServerPart());
+  const personal = state.personal;
+  $("connect-toggle").hidden = personal;
+  if (personal && status === "bridged" && previousStatus !== "bridged") {
+    localStorage.setItem("hasPairedPhone", "1");
+  }
+  const enabled = personal && state.remote_allowed;
+  const pairingReady = personal ? enabled : Boolean(state.password_set && pairingServerPart());
+  $("legacy-secret").hidden = personal;
+  $("btn-show-password").hidden = personal;
+  $("btn-copy-password").hidden = personal;
+  $("allow-voice").hidden = !personal;
+  setText($("allow-voice"), enabled ? "关闭远程语音" : "允许远程语音");
+  if (enabled && !statusIsConnected(status)) setText($("connection-detail"), "点右上角重连");
+  $("btn-qr").hidden = personal && !enabled;
+  $("reset-pairing").hidden = !personal;
+  $("clear-trust").hidden = personal;
+  setText($("signal-title"), personal ? "远程语音" : "配对");
+  if (personal) {
+    setText($("server-summary"), enabled ? "首次扫码配对，以后自动连接" : "手机可向本机传音并按设置联动 Fn");
+    if (!enabled) setText($("connection-detail"), "已关闭 · 首次允许后用手机扫码");
+    if (!enabled || (status === "bridged" && previousStatus !== "bridged")) closePairingQr();
+  }
   $("btn-qr").disabled = !pairingReady;
   $("btn-qr").title = pairingReady
     ? "出示配对二维码（手机扫码一键添加）"
@@ -266,12 +293,13 @@ function render(next) {
     ? (passwordRevealed && cachedPassword ? cachedPassword : "••••-••••")
     : "未设置";
   setText(code, shown);
-  setText($("device-status"), state.name ? `设备：${state.name}` : "身份：首次连接自动建立");
+  setText($("device-status"), state.name ? `设备：${state.name}` : personal ? "个人配对 · Remote Voice 0.4.1" : "身份：首次连接自动建立");
   renderCounters();
 
   // 弹窗打开期间不回填连接设置，避免高频 app-state 事件冲掉用户未提交的编辑
   if (!editingSettings) fillConnectionSettings();
   renderRelayLine(status);
+  if (personal) setText($("relay-detail"), "默认中继 · 无需手动配置");
   renderAudioMeter(status);
   renderAudioOptions();
   renderAudioAlert();
@@ -341,7 +369,7 @@ function parsePairingPayload(payload) {
 
 async function fetchPairingPayload() {
   const payload = await call("get_pairing_payload");
-  cachedPassword = parsePairingPayload(payload).password;
+  cachedPassword = state.personal ? "" : parsePairingPayload(payload).password;
   return payload;
 }
 
@@ -378,6 +406,10 @@ async function showPairingQr() {
     showToast(commandError(error), "error");
     return;
   }
+  if (state.personal && !state.remote_allowed) return;
+  setText($("qr-hint"), state.personal
+    ? "用 Android 的「扫码配对」扫描一次。持码者可向本机传音，请勿分享截图。"
+    : "手机端「＋ 添加 → 扫码配对」对准本二维码；内含服务器地址与密码");
   const svg = renderPairingQr(payload);
   if (!svg) {
     showToast("二维码生成失败", "error");
@@ -439,6 +471,14 @@ async function copyPassword() {
 
 async function toggleConnection() {
   if (editingSettings) return;
+  if (state.personal) {
+    if (state.remote_allowed) {
+      await runAction(() => call("disconnect"), "已关闭远程语音");
+    } else {
+      await allowVoice();
+    }
+    return;
+  }
   if (statusIsConnected(state.status)) {
     await runAction(() => call("disconnect"), "已断开连接");
     return;
@@ -453,6 +493,19 @@ async function toggleConnection() {
     await call("save_settings", readSettings());
     return call("connect");
   }, "正在连接");
+}
+
+async function allowVoice() {
+  const first = !state.remote_allowed;
+  const next = await runAction(() => call("connect"), null);
+  if (next && first && !localStorage.getItem("hasPairedPhone") && state.status !== "bridged") await showPairingQr();
+}
+
+function syncPasswordField() {
+  const endpoint = $("server").value.trim().toLowerCase();
+  const personal = /^https:\/\/voice-lz\.github\.ren(:443)?\/?$/.test(endpoint);
+  $("server-password").closest("label").hidden = personal;
+  if (personal) $("server-password").value = "";
 }
 
 function readSettings() {
@@ -485,6 +538,7 @@ function openSettings() {
       : "服务器密码（至少 12 位；手机端输入它即可控制本机）",
   );
   $("settings-error").hidden = true;
+  syncPasswordField();
   $("settings-overlay").hidden = false;
   $("server").focus();
 }
@@ -500,7 +554,7 @@ async function saveSettings() {
     const next = await call("save_settings", readSettings());
     // 密码输入非空 = 更新服务器密码（走 Keychain + REGISTER 热更）
     const password = $("server-password").value.trim();
-    if (password) {
+    if (password && !next.personal) {
       await call("set_server_password", { password });
     }
     render(next);
@@ -514,6 +568,16 @@ async function saveSettings() {
 }
 
 function bindEvents() {
+  $("server").addEventListener("input", syncPasswordField);
+  $("allow-voice").addEventListener("click", toggleConnection);
+  $("reset-pairing").addEventListener("click", async () => {
+    if (!window.confirm("断开全部手机并使旧二维码失效？再次允许后，需要重新扫码。")) return;
+    const next = await runAction(() => call("reset_pairing"), "配对已重置");
+    if (next) {
+      localStorage.removeItem("hasPairedPhone");
+      closeSettings();
+    }
+  });
   $("btn-show-password").addEventListener("click", togglePasswordVisibility);
   $("btn-copy-password").addEventListener("click", copyPassword);
   $("btn-qr").addEventListener("click", showPairingQr);
@@ -523,7 +587,10 @@ function bindEvents() {
   });
   $("connect-toggle").addEventListener("click", toggleConnection);
   // 右上状态胶囊点按 = 连接/断开/重试（V3.2 原型交互，与底部按钮同语义）
-  $("status-cluster").addEventListener("click", toggleConnection);
+  $("status-cluster").addEventListener("click", () => {
+    if (!state.personal) return toggleConnection();
+    if (state.remote_allowed && !statusIsConnected(state.status)) allowVoice();
+  });
   $("relay-panel").addEventListener("click", openSettings);
   $("open-settings").addEventListener("click", openSettings);
   $("close-settings").addEventListener("click", closeSettings);

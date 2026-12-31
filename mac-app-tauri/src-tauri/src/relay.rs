@@ -557,8 +557,18 @@ impl RelayClient {
     where
         W: AsyncWrite + Unpin,
     {
-        let auth =
-            protocol::auth_payload(&self.device_id, &self.device_key).map_err(protocol_failure)?;
+        let auth = if config::personal(&self.server) {
+            let registration = self.registration.read().map_err(|_| RelayFailure::Fatal {
+                code: "state-lock".into(), message: "配对状态不可用".into(),
+            })?;
+            serde_json::to_vec(&serde_json::json!({
+                "role": "paired-mac", "proto": protocol::PROTO_VERSION,
+                "device_id": self.device_id, "device_key": self.device_key,
+                "secret": registration.password_hash,
+            })).map_err(|e| protocol_failure(e.into()))?
+        } else {
+            protocol::auth_payload(&self.device_id, &self.device_key).map_err(protocol_failure)?
+        };
         self.write_frame_or_stop(writer, protocol::FRAME_AUTH, &auth)
             .await?;
         let first = timeout(AUTH_TIMEOUT, async {
@@ -636,7 +646,8 @@ impl RelayClient {
                 message: "注册状态锁已损坏".to_string(),
             })?
             .clone();
-        let payload = protocol::register_payload(&registration.name, &registration.password_hash)
+        let password = if config::personal(&self.server) { "" } else { &registration.password_hash };
+        let payload = protocol::register_payload(&registration.name, password)
             .map_err(protocol_failure)?;
         self.write_frame_or_stop(writer, protocol::FRAME_REGISTER, &payload)
             .await
@@ -972,9 +983,13 @@ mod tests {
 
     #[tokio::test]
     async fn auth_ok_is_required_before_register_is_sent() {
-        // 测试目的：验证 v3 Mac 严格遵守 AUTH → AUTH_OK → REGISTER 顺序。
+        check_register_order("127.0.0.1:9432", false).await;
+        check_register_order(config::PERSONAL_SERVER, true).await;
+    }
+
+    async fn check_register_order(endpoint: &str, personal: bool) {
         let client = RelayClient::new(
-            "127.0.0.1:9432".to_string(),
+            endpoint.to_string(),
             String::new(),
             "mac-test".to_string(),
             "a".repeat(64),
@@ -995,9 +1010,12 @@ mod tests {
             let (frame_type, auth_payload) = protocol::read_frame(&mut server_io).await.unwrap();
             assert_eq!(frame_type, protocol::FRAME_AUTH);
             let auth: Value = serde_json::from_slice(&auth_payload).unwrap();
-            assert_eq!(auth["role"], "mac");
+            assert_eq!(auth["role"], if personal { "paired-mac" } else { "mac" });
             assert_eq!(auth["proto"], 4);
             assert_eq!(auth["device_id"], "mac-test");
+            if personal {
+                assert_eq!(auth["secret"], "b".repeat(64));
+            }
 
             protocol::write_frame(&mut server_io, protocol::FRAME_AUTH_OK, b"{}")
                 .await
@@ -1007,7 +1025,11 @@ mod tests {
             assert_eq!(frame_type, protocol::FRAME_REGISTER);
             let registration: Value = serde_json::from_slice(&register_payload).unwrap();
             assert_eq!(registration["name"], "Test Mac");
-            assert_eq!(registration["password_hash"], "b".repeat(64));
+            if personal {
+                assert!(registration.get("password_hash").is_none());
+            } else {
+                assert_eq!(registration["password_hash"], "b".repeat(64));
+            }
             command_sender.send(ClientCommand::Stop).unwrap();
             // 保持 server 端存活，确保客户端先处理 Stop，而不是与 EOF 竞态。
             let _ = release_receiver.await;

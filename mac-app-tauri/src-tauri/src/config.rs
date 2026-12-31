@@ -5,6 +5,13 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
+pub const PERSONAL_SERVER: &str = "https://voice-lz.github.ren";
+
+pub fn personal(server: &str) -> bool {
+    tls_mode(server) == TlsMode::Https
+        && server_key(server).ok().as_deref() == Some("voice-lz.github.ren:443")
+}
+
 pub const DEFAULT_PORT: u16 = 9432;
 pub const DEFAULT_AUDIO_DEVICE: &str = "BlackHole";
 pub const DEFAULT_DICTATION_MODE: &str = "hold";
@@ -27,6 +34,7 @@ pub enum ConfigError {
 #[serde(default)]
 pub struct AppConfig {
     pub server: String,
+    pub remote_allowed: bool,
     pub name: String,
     pub audio_device: String,
     /// 断线自动重连（默认开；关闭后网络断开即停止，等用户手动连接）
@@ -50,7 +58,8 @@ pub struct AppConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            server: String::new(),
+            server: PERSONAL_SERVER.into(),
+            remote_allowed: false,
             name: String::new(),
             audio_device: DEFAULT_AUDIO_DEVICE.to_string(),
             auto_reconnect: true,
@@ -66,6 +75,13 @@ impl Default for AppConfig {
 
 impl AppConfig {
     pub fn apply_defaults(&mut self) {
+        if self.server.trim().is_empty()
+            || (tls_mode(&self.server) == TlsMode::Https
+                && server_key(&self.server).ok().as_deref() == Some("voice.gpt60.com:443"))
+        {
+            self.server = PERSONAL_SERVER.into();
+            self.remote_allowed = false;
+        }
         if self.audio_device.trim().is_empty() {
             self.audio_device = DEFAULT_AUDIO_DEVICE.to_string();
         }
@@ -310,6 +326,21 @@ fn set_mode(path: &Path, mode: u32) -> Result<(), std::io::Error> {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn personal_mode_requires_consent_and_preserves_custom_endpoints() {
+        let mut cfg = AppConfig::default();
+        assert!(personal(&cfg.server) && !cfg.remote_allowed);
+        cfg.server = "HTTPS://voice.gpt60.com:443/".into();
+        cfg.remote_allowed = true;
+        cfg.apply_defaults();
+        assert!(personal(&cfg.server) && !cfg.remote_allowed);
+        cfg.server = "https://relay.example".into();
+        cfg.apply_defaults();
+        assert_eq!(cfg.server, "https://relay.example");
+        assert!(!personal("voice-lz.github.ren:443"));
+        assert!(!personal("https://voice-lz.github.ren:9443"));
+    }
 
     #[test]
     fn dictation_defaults_to_hold_and_keeps_explicit_settings() {

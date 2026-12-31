@@ -349,3 +349,6 @@
 
 - **2027-01-01 05:48** | [PLAN-050-relay-domain.md](PLAN-050-relay-domain.md) → [PLAN-050-relay-domain-OUTCOME.md](PLAN-050-relay-domain-OUTCOME.md)
   摘要：已部署 093cadd 至 voice-lz.github.ren，公网 HTTPS、101、隔离双端音频及 PTT、正式未登记拒绝、SSH 隧道和续期演练均通过。旧机不再使用，新机待真实 Mac 首次登记。
+
+- **2027-01-01 05:57** | [PLAN-051-pair-mac.md](PLAN-051-pair-mac.md) → [PLAN-051-pair-mac-OUTCOME.md](PLAN-051-pair-mac-OUTCOME.md)
+  摘要：Mac 个人配对与首次允许、停止、重置，准备 macOS 通用构建。
