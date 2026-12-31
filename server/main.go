@@ -28,6 +28,7 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.LUTC)
 
 	addr := flag.String("addr", ":9432", "TLS 监听地址")
+	pairing := flag.Bool("personal-pairing", false, "允许通过 HTTPS 进行独立的个人扫码配对")
 	httpAddr := flag.String("http-addr", "", "HTTPS 反向代理使用的回环 HTTP 地址，如 127.0.0.1:19432")
 	dataDir := flag.String("data", "./data", "证书、密钥与设备身份存放目录")
 	certFile := flag.String("cert", "", "可选：外部 TLS 证书 PEM（如 Let's Encrypt fullchain.pem）；提供后不再自签")
@@ -106,6 +107,7 @@ func main() {
 	}
 
 	srv, err := server.NewWithError(server.Config{
+		PersonalPairing: *pairing,
 		DeviceStorePath: filepath.Join(*dataDir, "devices.json"),
 		TlsConfig:       tlsCfg,
 	})

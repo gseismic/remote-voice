@@ -31,6 +31,7 @@ object ConfigParser {
         val secret: String,
         val name: String,
         val deviceId: String?,
+        val personal: Boolean = false,
     )
 
     private const val DEFAULT_PORT = 9432
@@ -46,7 +47,7 @@ object ConfigParser {
             "rvs" -> TlsMode.STRICT
             "rv" -> TlsMode.TOFU
             "https" -> if (pairing) return null else TlsMode.HTTPS
-            "rvh" -> if (pairing) TlsMode.HTTPS else return null
+            "rvh", "rvp" -> if (pairing) TlsMode.HTTPS else return null
             else -> return null
         }
         if (mode != TlsMode.AUTO) value = value.substringAfter("://")
@@ -90,7 +91,10 @@ object ConfigParser {
         }
         if (secret.isEmpty()) return null
 
-        return Pairing(server, secret, name, deviceId)
+        val personal = value.startsWith("rvp://", ignoreCase = true)
+        if (personal && (!Regex("pair-[a-f0-9]{64}").matches(deviceId.orEmpty()) ||
+                !Regex("[a-f0-9]{32}").matches(secret))) return null
+        return Pairing(server, secret, name, deviceId, personal)
     }
 
     /** 显示地址时保留其传输和信任策略，供设置回显与重连使用。 */

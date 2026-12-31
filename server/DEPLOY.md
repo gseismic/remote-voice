@@ -2,7 +2,7 @@
 
 本文档面向第一次部署 server 的人，把 `../README.md` §1 中每条命令的作用讲清楚。
 
-公网域名通过标准 443 接入，Nginx 负责证书及续期。配置文件和登记步骤见 [voice-lz.github.ren 部署](../deploy/voice-lz.github.ren/README.md)。下面的原生 TLS 端口适用于本机部署、局域网测试和经 SSH 登记 Mac。
+公网域名通过标准 443 接入，Nginx 负责证书及续期。启用 `-personal-pairing` 后个人扫码无需管理登记，配置文件和配对步骤见 [voice-lz.github.ren 部署](../deploy/voice-lz.github.ren/README.md)。下面的原生 TLS 端口适用于本机部署、局域网测试和经 SSH 登记 Mac。
 
 ---
 

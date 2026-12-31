@@ -49,6 +49,7 @@ class RelayClient(
     private val target: String = "",
     /** 断线自动重连开关（false 时网络错误即停，等用户手动重试）。 */
     private val autoReconnect: Boolean = true,
+    private val pairs: Map<String, String> = emptyMap(),
 ) {
     enum class State { CONNECTING, AUTHENTICATED, WAIT_PEER, WAIT_BUSY, READY, DISCONNECTED }
 
@@ -256,11 +257,18 @@ class RelayClient(
             upgradeHttps(input, out)
         }
 
-        // AUTH 是升级完成后的首个数据帧，手机只带服务器密码哈希。
+        // AUTH 是升级完成后的首个数据帧，个人配对只发送所选目标的摘要，目录会话按已扫码设备查询。
         sock.soTimeout = AUTH_TIMEOUT_MS
-        val targetPart = if (target.isBlank()) "" else ",\"target\":\"${jsonEscape(target)}\""
-        val authJson =
-            "{\"role\":\"$rolePhone\",\"secret\":\"${jsonEscape(secretHex)}\",\"proto\":$protoVersion$targetPart}"
+        val authJson = JSONObject().apply {
+            put("proto", protoVersion)
+            put("role", if (pairs.isEmpty()) rolePhone else "paired-phone")
+            if (pairs.isNotEmpty() && target.isBlank()) {
+                put("pairs", JSONObject(pairs))
+            } else {
+                put("secret", secretHex)
+                if (target.isNotBlank()) put("target", target)
+            }
+        }.toString()
         sendFrame(frameAuth, authJson.toByteArray(Charsets.UTF_8))
         reportConnecting("认证中…")
 
@@ -526,7 +534,8 @@ class RelayClient(
 
     /** AUTH_ERR 原因码 → 人性化文案（v4）。 */
     private fun reasonText(reason: String): String = when (reason) {
-        "invalid-secret" -> "服务器密码错误（也可能服务器尚未设置密码）"
+        "invalid-secret" -> if (pairs.isNotEmpty()) "配对已失效，请重新扫描 Mac 上的二维码"
+            else "服务器密码错误（也可能服务器尚未设置密码）"
         "invalid-target" -> "目标 Mac 离线。$MAC_START_HINT"
         "peer-busy" -> "目标 Mac 正在其他会话中，稍后再试"
         "rate-limited" -> "尝试过于频繁，已被临时锁定（1 分钟后再试）"
@@ -590,18 +599,6 @@ class RelayClient(
         try {
             raw?.close()
         } catch (_: IOException) {
-        }
-    }
-
-    private fun jsonEscape(s: String): String = buildString {
-        for (c in s) when (c) {
-            '"' -> append("\\\"")
-            '\\' -> append("\\\\")
-            '\n' -> append("\\n")
-            '\r' -> append("\\r")
-            '\t' -> append("\\t")
-            else ->
-                if (c < ' ') append("\\u%04x".format(c.code)) else append(c)
         }
     }
 

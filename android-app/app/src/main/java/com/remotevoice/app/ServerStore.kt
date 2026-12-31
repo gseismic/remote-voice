@@ -46,7 +46,13 @@ class ServerStore(context: Context) {
         val port: Int,
         var password: String,
         var mode: ConfigParser.TlsMode = ConfigParser.TlsMode.AUTO,
+        val pairs: MutableMap<String, String> = mutableMapOf(),
     ) {
+        val configured: Boolean get() = password.isNotBlank() || pairs.isNotEmpty()
+        fun matches(endpoint: ConfigParser.Parsed): Boolean =
+            host.equals(endpoint.host, true) && port == endpoint.port &&
+                (mode == ConfigParser.TlsMode.HTTPS) == (endpoint.mode == ConfigParser.TlsMode.HTTPS)
+
         fun address(): String = ConfigParser.format(ConfigParser.Parsed(host, port, mode))
     }
 
@@ -54,6 +60,15 @@ class ServerStore(context: Context) {
 
     init {
         migrateLegacyIfNeeded()
+        // 旧公网地址已停用。只把旧站激活项切到新站的扫码起点，不复用旧密码。
+        if (!prefs.getBoolean("personal_endpoint_checked", false)) {
+            val active = active()
+            if (active?.mode == ConfigParser.TlsMode.HTTPS && active.port == 443 &&
+                active.host.equals("voice.gpt60.com", true)) {
+                selectAddress(requireNotNull(ConfigParser.parse(AudioStreamService.DEFAULT_SERVER)), "")
+            }
+            prefs.edit().putBoolean("personal_endpoint_checked", true).apply()
+        }
         val id = activeId()
         if (id.isNotEmpty() && (prefs.contains(KEY_BRIDGE_TARGET) || prefs.contains(KEY_MAC_CACHE))) {
             val editor = prefs.edit()
@@ -77,6 +92,9 @@ class ServerStore(context: Context) {
                     host = o.getString("host"),
                     port = o.getInt("port"),
                     password = o.optString("password", ""),
+                    pairs = o.optJSONObject("pairs")?.let { pairs ->
+                        pairs.keys().asSequence().associateWith { pairs.getString(it) }.toMutableMap()
+                    } ?: mutableMapOf(),
                     mode = ConfigParser.TlsMode.entries.firstOrNull { it.name == o.optString("mode") }
                         ?: ConfigParser.TlsMode.AUTO,
                 )
@@ -92,14 +110,40 @@ class ServerStore(context: Context) {
 
     fun activeId(): String = prefs.getString(KEY_ACTIVE_SERVER, "") ?: ""
 
+    /** 已有中继留空密码就保留其凭据；地址改变时不带走上一中继的密码。 */
+    fun selectAddress(address: ConfigParser.Parsed, password: String) {
+        val existing = active()?.takeIf { it.matches(address) } ?: list().firstOrNull { it.matches(address) }
+        if (password.isEmpty() && existing != null && existing.mode == address.mode) {
+            prefs.edit().putString(KEY_ACTIVE_SERVER, existing.id).apply()
+        } else {
+            add(address, password.ifEmpty { existing?.password.orEmpty() })
+        }
+    }
+
+    /** 每台 Mac 的手机凭据单独保存，扫码和切换目标一次写入。 */
+    fun pair(pairing: ConfigParser.Pairing): Boolean {
+        val address = pairing.server
+        val device = pairing.deviceId ?: return false
+        if (!pairing.personal || address.mode != ConfigParser.TlsMode.HTTPS) return false
+        val servers = list().toMutableList()
+        val entry = servers.firstOrNull { it.matches(address) && it.pairs.isNotEmpty() }
+            ?: Server(java.util.UUID.randomUUID().toString(), address.host, address.port, "", address.mode)
+                .also { servers.add(it) }
+        if (entry.pairs.size >= 32 && device !in entry.pairs) return false
+        entry.pairs[device] = pairing.secret
+        val cached = macCache(entry.id).filterNot { it.deviceId == device }
+        val info = MacInfo(device, pairing.name.ifBlank { "Mac " + device.drop(5).take(6) }, false, false)
+        val cache = JSONArray().apply { (cached + info).forEach { put(it.toJson()) } }
+        prefs.edit().putServers(servers).putString(KEY_ACTIVE_SERVER, entry.id)
+            .putString("${KEY_BRIDGE_TARGET}_${entry.id}", device)
+            .putString("${KEY_MAC_CACHE}_${entry.id}", cache.toString()).apply()
+        return true
+    }
+
     /** 新增或更新同一中继，HTTPS 和原生 TLS 在同地址上可独立保存。 */
     fun add(server: ConfigParser.Parsed, password: String, deviceId: String? = null) {
         val servers = list().toMutableList()
-        val https = server.mode == ConfigParser.TlsMode.HTTPS
-        val existing = servers.firstOrNull {
-            it.host.equals(server.host, ignoreCase = true) && it.port == server.port &&
-                (it.mode == ConfigParser.TlsMode.HTTPS) == https
-        }
+        val existing = servers.firstOrNull { it.matches(server) && it.pairs.isEmpty() }
         val id: String
         if (existing != null) {
             existing.password = password
@@ -164,6 +208,7 @@ class ServerStore(context: Context) {
                 put("host", s.host)
                 put("port", s.port)
                 put("password", s.password)
+                if (s.pairs.isNotEmpty()) put("pairs", JSONObject(s.pairs))
                 put("mode", s.mode.name)
             })
         }

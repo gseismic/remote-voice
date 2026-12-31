@@ -174,7 +174,7 @@ class MainActivity : Activity() {
     }
 
     private fun hasRelayPassword(store: ServerStore = ServerStore(this)): Boolean =
-        !store.active()?.password.isNullOrBlank()
+        store.active()?.configured == true
 
     private fun macName(deviceId: String): String =
         ServerStore(this).macCache().firstOrNull { it.deviceId == deviceId }?.name
@@ -253,7 +253,7 @@ class MainActivity : Activity() {
         if (showBig) {
             if (unpaired) {
                 bigT1.text = "扫码连接 Mac"
-                bigT2.text = "打开 Mac 端 Remote Voice，在首页点「二维码」"
+                bigT2.text = "在 Mac 上点「允许远程语音」，再扫码"
             } else if (disconnected) {
                 bigT1.setText(R.string.big_disconnected_t1)
                 bigT2.setText(R.string.big_disconnected_t2)
@@ -268,7 +268,7 @@ class MainActivity : Activity() {
                 bigT2.text = MAC_START_HINT
             } else {
                 bigT1.text = if (macs.isEmpty()) "扫码连接 Mac" else "选择一台 Mac"
-                bigT2.text = if (macs.isEmpty()) "点「＋ 添加 → 扫码配对」" else "点一台 Mac 连接，或扫描配对码"
+                bigT2.text = if (macs.isEmpty()) "点「扫码配对」" else "点一台 Mac 连接，或扫描配对码"
             }
         }
         spin.visibility = if (!live && !showBig && !showError && AudioStreamService.instance != null) {
@@ -358,7 +358,7 @@ class MainActivity : Activity() {
             macsRow.addView(chip)
         }
         val add = TextView(this).apply {
-            text = "＋ 添加"
+            text = "扫码配对"
             textSize = 12.5f
             setTextColor(COLOR_TX2)
             setBackgroundResource(R.drawable.chip_add)
@@ -367,7 +367,8 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { marginEnd = 16 }
         }
-        add.setOnClickListener { showAddServerDialog() }
+        add.setOnClickListener { openPairingScanner() }
+        add.setOnLongClickListener { showAddServerDialog(); true }
         macsRow.addView(add, 0)
     }
 
@@ -504,7 +505,15 @@ class MainActivity : Activity() {
             Toast.makeText(this, "配对码无效（缺密码或地址非法）", Toast.LENGTH_LONG).show()
             return
         }
-        ServerStore(this).add(pairing.server, pairing.secret, pairing.deviceId.orEmpty())
+        val store = ServerStore(this)
+        if (pairing.personal) {
+            if (!store.pair(pairing)) {
+                Toast.makeText(this, "一个中继最多配对 32 台 Mac", Toast.LENGTH_LONG).show()
+                return
+            }
+        } else {
+            store.add(pairing.server, pairing.secret, pairing.deviceId.orEmpty())
+        }
         prefs.edit().putBoolean(AudioStreamService.KEY_USER_STOPPED, false).apply()
         val target = if (pairing.deviceId != null && pairing.name.isNotBlank()) pairing.name
             else ConfigParser.format(pairing.server)

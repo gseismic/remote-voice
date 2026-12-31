@@ -352,3 +352,6 @@
 
 - **2027-01-01 05:57** | [PLAN-051-pair-mac.md](PLAN-051-pair-mac.md) → [PLAN-051-pair-mac-OUTCOME.md](PLAN-051-pair-mac-OUTCOME.md)
   摘要：Mac 个人配对与首次允许、停止、重置，准备 macOS 通用构建。
+
+- **2027-01-01 06:08** | [PLAN-051-pair-mac.md](PLAN-051-pair-mac.md) → [PLAN-051-pair-mac-OUTCOME.md](PLAN-051-pair-mac-OUTCOME.md)
+  摘要：完成个人配对中继、Android 0.2.2 与 Redmi 覆盖安装。审核签名和配置保留，25 轮个人配对回归通过。

@@ -13,6 +13,8 @@ import (
 // 并发模型（内部接口契约）：每个会话恰好一个读 goroutine；
 // 所有写操作必须经 writeFrame 串行化，保证帧头与 payload 不被并发写撕裂。
 type session struct {
+	pairSecret      string            // 个人 Mac 的手机凭据摘要，在线期间有效
+	pairs           map[string]string // 个人手机有权查询的设备和对应凭据摘要
 	srv             *Server
 	conn            net.Conn
 	role            string     // AUTH 通过后才有值；mac 或 phone

@@ -179,7 +179,7 @@ class AudioStreamService : Service() {
         pttHeld = false
         val store = ServerStore(this)
         val server = store.active()
-        if (server == null || server.password.isBlank()) {
+        if (server == null || !server.configured) {
             failAndStop("尚未配置服务器或密码，请在设置中添加")
             return
         }
@@ -229,7 +229,10 @@ class AudioStreamService : Service() {
             override fun onMacs(macs: List<MacInfo>) {
                 postIfCurrent {
                     // LIST 的 busy 包含本机桥接。不能让这次占用在断桥后拦截用户重选。
-                    val directory = macs.map { mac ->
+                    val previous = store.macCache(server.id).associateBy { it.deviceId }
+                    val directory = macs.map { item ->
+                        val mac = if (item.name.isBlank() && item.deviceId in server.pairs)
+                            item.copy(name = previous[item.deviceId]?.name.orEmpty()) else item
                         if (mac.busy && Status.bridgeStates[mac.deviceId] == StatusState.STREAMING) {
                             mac.copy(busy = false)
                         } else mac
@@ -370,10 +373,12 @@ class AudioStreamService : Service() {
 
     private fun newRelayClient(server: ServerStore.Server, target: String, listener: RelayClient.Listener): RelayClient {
         val prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val pairs = server.pairs.mapValues { secretHashHex(it.value) }
+        val secret = if (pairs.isEmpty()) secretHashHex(server.password) else pairs[target].orEmpty()
         return RelayClient(
-            server.host, server.port, secretHashHex(server.password),
+            server.host, server.port, secret,
             prefs, listener,
-            server.mode, target, autoReconnectEnabled(),
+            server.mode, target, autoReconnectEnabled(), pairs,
         )
     }
 

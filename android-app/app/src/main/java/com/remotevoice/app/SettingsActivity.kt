@@ -42,7 +42,9 @@ class SettingsActivity : Activity() {
                 ?: AudioStreamService.DEFAULT_SERVER
         )
         // 密码不回显明文（占位提示已保存）；留空=不修改
-        if (!active?.password.isNullOrBlank()) {
+        if (active != null && active.pairs.isNotEmpty()) {
+            passwordEdit.hint = "已扫码配对，无需填写密码"
+        } else if (!active?.password.isNullOrBlank()) {
             passwordEdit.hint = "已保存（输入新值即更新）"
         }
         aecSwitch.isChecked = prefs.getBoolean(KEY_AEC, false)
@@ -91,9 +93,7 @@ class SettingsActivity : Activity() {
         // 归一化地址（IPv6 加括号、默认端口补全）并更新服务器条目；密码留空=不变
         val password = passwordEdit.text.toString().trim()
         val store = ServerStore(this)
-        val active = store.active()
-        val effectivePassword = password.ifBlank { active?.password.orEmpty() }
-        store.add(parsed, effectivePassword)
+        store.selectAddress(parsed, password)
         prefs.edit().putBoolean(AudioStreamService.KEY_AUTO_RECONNECT, autoReconnectSwitch.isChecked).apply()
         if (!prefs.getBoolean(AudioStreamService.KEY_USER_STOPPED, false)) {
             AudioStreamService.prepareRetry()

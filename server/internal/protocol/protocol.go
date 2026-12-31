@@ -46,6 +46,8 @@ const (
 	LegacyProtoVersion = 2
 	ProtoVersion       = 4
 	RolePhone          = "phone"
+	RolePairedMac      = "paired-mac"
+	RolePairedPhone    = "paired-phone"
 	RoleMac            = "mac"
 )
 
@@ -73,13 +75,14 @@ const (
 // v4 Mac 用 DeviceID + DeviceKey 认证；手机用 Secret（服务器密码的规范化 SHA-256 hex），
 // Target 为目标 Mac 的 device_id：空=登录会话（仅 LIST/状态），非空=建立到该 Mac 的桥。
 type AuthRequest struct {
-	Role      string `json:"role"`
-	Proto     int    `json:"proto"`
-	Key       string `json:"key,omitempty"`        // 历史 v2 role=mac：全局注册密钥
-	DeviceID  string `json:"device_id,omitempty"`  // role=mac：本机持久设备 ID
-	DeviceKey string `json:"device_key,omitempty"` // role=mac：本机随机设备凭据
-	Secret    string `json:"secret,omitempty"`     // role=phone：服务器密码哈希（hex）
-	Target    string `json:"target,omitempty"`     // role=phone：目标 Mac device_id
+	Pairs     map[string]string `json:"pairs,omitempty"` // 个人目录会话只查询手机已扫码的设备
+	Role      string            `json:"role"`
+	Proto     int               `json:"proto"`
+	Key       string            `json:"key,omitempty"`        // 历史 v2 role=mac：全局注册密钥
+	DeviceID  string            `json:"device_id,omitempty"`  // role=mac：本机持久设备 ID
+	DeviceKey string            `json:"device_key,omitempty"` // role=mac：本机随机设备凭据
+	Secret    string            `json:"secret,omitempty"`     // role=phone：服务器密码哈希（hex）
+	Target    string            `json:"target,omitempty"`     // role=phone：目标 Mac device_id
 }
 
 // AuthOKPayload 认证成功应答（FrameAuthOK）。建桥时手机侧通过 mac 字段获得对端设备名。
@@ -138,6 +141,7 @@ func ReadFrame(r io.Reader) (typ byte, payload []byte, err error) {
 	}
 	return typ, payload, nil
 }
+
 // WriteFrame 写出一帧。头部与 payload 合并为一次 Write，
 // 配合上层写锁保证帧不会被其他并发写撕裂。
 func WriteFrame(w io.Writer, typ byte, payload []byte) error {

@@ -29,6 +29,7 @@ const (
 
 // Config 服务器配置。零值字段使用默认值。
 type Config struct {
+	PersonalPairing bool          // 只对 HTTPS 开启个人配对
 	DeviceStorePath string        // v3+ Mac 身份与服务器密码文件；空值表示仅内存测试仓库
 	ReadTimeout     time.Duration // 读超时（心跳判定），默认 40s
 	AuthTimeout     time.Duration // 等待 AUTH 帧超时，默认 10s
@@ -66,8 +67,10 @@ type bridge struct {
 // Server 持有全部会话状态。
 // 并发契约：mu 保护 macs/devicesOnline/ln/closed；session 写路径由各自 writeMu 保护。
 type Server struct {
-	cfg Config
-	mu  sync.Mutex
+	pairOnline   map[string]*session // 与管理员目录完全分离
+	pairSessions map[*session]struct{}
+	cfg          Config
+	mu           sync.Mutex
 	// macs: 在线 Mac 会话 → 其注册状态；devicesOnline: device_id → 在线会话
 	macs          map[*session]*macReg
 	devicesOnline map[string]*session
@@ -104,6 +107,8 @@ func NewWithError(cfg Config) (*Server, error) {
 
 func newServer(cfg Config, store *deviceRegistry) *Server {
 	return &Server{
+		pairOnline:    make(map[string]*session),
+		pairSessions:  make(map[*session]struct{}),
 		cfg:           cfg,
 		macs:          make(map[*session]*macReg),
 		devicesOnline: make(map[string]*session),
@@ -155,6 +160,11 @@ func (s *Server) Close() {
 	close(s.quit)
 	ln := s.ln
 	live := make([]*session, 0, len(s.macs))
+	for sess := range s.pairSessions {
+		if sess.role == protocol.RolePhone {
+			live = append(live, sess)
+		}
+	}
 	for _, reg := range s.macs {
 		live = append(live, reg.sess)
 	}
@@ -244,6 +254,8 @@ func (s *Server) authenticate(sess *session) bool {
 		return false
 	}
 	switch req.Role {
+	case protocol.RolePairedMac, protocol.RolePairedPhone:
+		return s.authPaired(sess, req)
 	case protocol.RoleMac:
 		return s.authMacDevice(sess, req)
 	case protocol.RolePhone:
@@ -356,6 +368,12 @@ func (s *Server) authPhone(sess *session, req protocol.AuthRequest) bool {
 		sess.reject(protocol.ReasonInvalidTarget, "target not online")
 		return false
 	}
+	return s.bridgeLocked(sess, macSess, reg.name, req.Target)
+}
+
+// 调用前已持有 mu，返回时释放；占位和检查在同一临界区内。
+func (s *Server) bridgeLocked(sess, macSess *session, macName, target string) bool {
+	ip := hostOnly(sess.peer)
 	if macSess.bridge != nil {
 		// 该 Mac 已有桥接：1:1 语义，拒绝新手机而不计入限速
 		s.mu.Unlock()
@@ -367,12 +385,13 @@ func (s *Server) authPhone(sess *session, req protocol.AuthRequest) bool {
 	b := &bridge{mac: macSess, phone: sess}
 	sess.bridge = b
 	macSess.bridge = b
-	macName := reg.name
 	s.mu.Unlock()
 
-	s.rate.clear(ip)
+	if sess.pairs == nil {
+		s.rate.clear(ip)
+	}
 	s.cfg.Logger.Printf("bridged role=phone peer=%s ↔ mac=%q device=%s peer=%s",
-		sess.peer, macName, req.Target, macSess.peer)
+		sess.peer, macName, target, macSess.peer)
 
 	// 双方 PEER_STATE(online)；AUTH_OK 先于状态帧发出（客户端契约），附设备名；
 	// 目标 Mac 收 auth-ok 事件。全部网络 IO 在锁外完成。
@@ -400,6 +419,10 @@ func (s *Server) detach(sess *session) *session {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	delete(s.pairSessions, sess)
+	if s.pairOnline[sess.deviceID] == sess {
+		delete(s.pairOnline, sess.deviceID)
+	}
 	if sess.role == protocol.RoleMac {
 		if reg, ok := s.macs[sess]; ok {
 			delete(s.macs, sess)
@@ -459,6 +482,13 @@ func (s *Server) handleRegister(sess *session, payload []byte) {
 		s.mu.Unlock()
 		return // 会话已注销（理论竞态窗口）
 	}
+	if sess.pairSecret != "" {
+		if len(req.Name) <= 512 {
+			reg.name = req.Name
+		}
+		s.mu.Unlock()
+		return
+	}
 	reg.name = req.Name
 	deviceID := reg.deviceID
 	if err := s.deviceStore.SetDeviceName(deviceID, req.Name); err != nil {
@@ -480,6 +510,10 @@ func (s *Server) handleRegister(sess *session, payload []byte) {
 // handleList 回复 Mac 目录（LIST 帧，登录/桥接会话均可查询）。
 // 目录含离线已登记设备：名字取自 deviceRegistry 持久化记录。
 func (s *Server) handleList(sess *session) {
+	if sess.pairs != nil {
+		s.listPaired(sess)
+		return
+	}
 	s.mu.Lock()
 	online := make(map[string]bool, len(s.devicesOnline))
 	infos := make([]protocol.MacInfo, 0, len(s.devicesOnline))
