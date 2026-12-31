@@ -7,7 +7,7 @@
 ```bash
 cd android-app
 ./gradlew assembleDebug
-adb install app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 - 构建环境（JDK 17 / Android SDK / Gradle wrapper）搭建与踩坑详见

@@ -27,10 +27,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
-import com.google.zxing.BinaryBitmap
 import com.google.zxing.PlanarYUVLuminanceSource
-import com.google.zxing.ReaderException
-import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 
 /**
@@ -246,11 +243,7 @@ class ScanActivity : Activity() {
                 return
             }
         }
-        val payload = try {
-            opening.decoder.decode(BinaryBitmap(HybridBinarizer(luminance))).text
-        } catch (_: ReaderException) {
-            return
-        }
+        val payload = decodePairingQr(opening.decoder, luminance) ?: return
         mainHandler.post {
             if (currentPreview === opening) submitPayload(payload)
         }

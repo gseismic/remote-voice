@@ -27,15 +27,15 @@ scripts/build-mac.sh        # ⚠️ 仅 Mac 上运行：Tauri .app/.dmg（默�
 Android 手机: 按住说话(PTT)              中继服务器                     Mac
 ┌──────────────────┐  出站TLS  ┌──────────────────────┐  出站TLS  ┌──────────────────┐
 │ android-app       │ ───────→│ server (Go)          │────────→│ mac-app / Tauri   │
-│ 扫码/手动配对      │        │ 服务器密码+Mac目录路由 │         │ 收流写 BlackHole  │
-│ 48k/mono/s16le    │        │ Mac 设备身份登记+桥接   │         │ +模拟 Fn 触发语音输入│
+│ 扫码/手动配对      │        │ 独立配对+Mac 目录路由 │         │ 收流写 BlackHole  │
+│ 48k/mono/s16le    │        │ 按设备认证与单独桥接   │         │ +模拟 Fn 触发语音输入│
 └──────────────────┘        │ 按IP限速防爆破           │        └──────────────────┘
                             └──────────────────────┘            ↑ 会议/输入法选 BlackHole 2ch
 ```
 
 | 目录 | 运行端 | 语言 | 介绍 |
 |---|---|---|---|
-| [`server/`](server/README.md) | 公网 Linux 服务器 | Go（标准库零依赖） | 中继服务器：TLS + 服务器密码认证 + Mac 目录（LIST）+ 1:1 桥接 + 按 IP 限速防爆破；`-cert/-key` 加载 Let's Encrypt 证书；含调试工具 `cmd/fakephone` |
+| [`server/`](server/README.md) | 公网 Linux 服务器 | Go（标准库零依赖） | 中继服务器：TLS + 个人配对或共享密码 + Mac 目录（LIST）+ 1:1 桥接 + 按 IP 限速防爆破；`-cert/-key` 加载 Let's Encrypt 证书；含调试工具 `cmd/fakephone` |
 | [`mac-app-tauri/`](mac-app-tauri/README.md) | macOS | Rust/Tauri | 唯一受支持 Mac 客户端；首次自动生成设备身份；收流写入 BlackHole，PTT 联动模拟 Fn 触发语音输入；首页出示配对二维码 |
 | [`android-app/`](android-app/README.md) | Android 手机 | Kotlin（唯一 maven 依赖 zxing core 用于扫码） | 前台服务 + 按住说话（PTT），Mac 目录一键连接、多 Mac 同时连接 + 左右滑动切换，扫码配对（扫 Mac 二维码一步完成配置+连接） |
 
@@ -80,10 +80,10 @@ cd mac-app-tauri && pnpm install && pnpm run tauri build   # 开发调试用 pnp
 ### 3. Android
 
 ```bash
-cd android-app && ./gradlew assembleDebug && adb install app/build/outputs/apk/debug/app-debug.apk
+cd android-app && ./gradlew assembleDebug && adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-主屏显示「未配对」时点状态栏，对准 Mac 上的二维码。看到「已就绪」后**按住说话**，松开即停止传输。自托管可长按「扫码配对」手动输入地址和密码，再从目录选择 Mac。已连接多台时可左右滑动切换，长按设备可断开。
+主屏点「扫码配对」，对准 Mac 上的二维码。看到「已就绪」后**按住说话**，松开即停止传输。自托管可长按「扫码配对」手动输入地址和密码，再从目录选择 Mac。已连接多台时可左右滑动切换，长按设备可断开。
 
 ## 开发验证
 
@@ -103,6 +103,6 @@ cd android-app && ./gradlew assembleDebug
 - 交接档案（项目背景/状态/演进）：[docs/HANDOFF.md](docs/HANDOFF.md)
 - 设计与计划：`docs/design/`（多 Mac 自助入网、扫码配对、TLS CA 模式等）、`docs/dev/`（计划/结果/评审，索引见 [docs/dev/INDEX.md](docs/dev/INDEX.md)）
 - 部署：server/[DEPLOY.md](server/DEPLOY.md)（服务器）、android-app/[BUILD.md](android-app/BUILD.md)（Android 构建环境）
-- 公网域名、HTTPS、证书续期和 Mac 登记见 [voice-lz.github.ren 部署](deploy/voice-lz.github.ren/README.md)。
+- 公网域名、HTTPS、证书续期和个人配对见 [voice-lz.github.ren 部署](deploy/voice-lz.github.ren/README.md)。
 
 公网 HTTPS 个人配对在内存中隔离各 Mac，重启后客户端自动重建连接。旧共享目录仍需预登记，原生 TLS 入口只绑定回环地址。

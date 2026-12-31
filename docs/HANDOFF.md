@@ -1,20 +1,19 @@
 # 交接文档 (HANDOFF)
 
-更新时间：2027-01-01 05:44 (UTC+8)
+更新时间：2027-01-01 06:21 (UTC+8)
 
 ## 项目背景（零上下文可读）
 
 用户的 Mac 麦克风硬件损坏。本项目实现替代方案：**Android 手机采音，经用户自有的公网
 Linux 服务器中继，写入 Mac 的 BlackHole 虚拟声卡**，使任意 Mac 应用把这条链路当作麦克风。
-公网中继使用标准 HTTPS 和 HTTP/1.1 Upgrade，首次登记通过 SSH 隧道连接回环 TLS 入口。
+公网中继使用标准 HTTPS 和 HTTP/1.1 Upgrade，个人模式在 Mac 本机允许后出示二维码，手机扫一次，以后自动重连。
 
 - 目标原始记录：`GOAL.md`
 - 设计文档目录：`docs/design/`（协议、多 Mac 自助入网、局域网发现等）
 - UI 设计稿：`docs/ui-design/`（v1/v2 历史，**v3 为当前待评审的可交互原型**）
 - 计划与结果：`docs/dev/`（PLAN-XXX / -OUTCOME + INDEX.md；PLAN-014 已撤销，见其文件头）
 - 评审文档：`docs/dev/` 下 REVIEW-* 文件
-- 协议现状：v4（服务器密码 + Mac 目录 LIST + 多 Mac 连接），v1/v2/v3 已淘汰；
-  **v4 已于 2026-09-19 部署公网**（见部署机备忘）
+- 协议 v4 支持独立个人配对和自托管共享目录。见[配对设计](design/pairing-20270101-mac.md)。
 
 ## 运行端状态总表
 
@@ -29,7 +28,9 @@ Linux 服务器中继，写入 Mac 的 BlackHole 虚拟声卡**，使任意 Mac 
 
 ### 最近完成的重点
 
-**PLAN-050** 已将公网中继部署到 `https://voice-lz.github.ren`。本次独立建库，未迁移旧机登记。上次迁移的免配对结论不适用于新站。详见 [结果](dev/PLAN-050-relay-domain-OUTCOME.md)。
+**PLAN-051** 已在新站启用个人配对。Mac 0.4.1 点「允许远程语音」，Android 0.2.2 (4) 点「扫码配对」，不需要 SSH、手填地址或服务器密码。关闭后保留配对，重置后所有手机需重扫。已在 Redmi 同签名覆盖安装 APK，保留应用数据。跨站切换时留空密码不再带入上一站的密码。见[联测结果](dev/PLAN-051-pair-mac-OUTCOME.md)。
+
+**PLAN-050** 将中继部署到 `https://voice-lz.github.ren`，独立建库，未迁移旧机登记。见[迁移结果](dev/PLAN-050-relay-domain-OUTCOME.md)。
 
 ### 历史工作
 
@@ -82,16 +83,15 @@ Linux 服务器中继，写入 Mac 的 BlackHole 虚拟声卡**，使任意 Mac 
 
 ### 遗留问题（按优先级）
 
-1. **新机公网联测**。按[登记 Mac](../deploy/voice-lz.github.ren/README.md#登记-mac)先建立隧道，登记后改成新 HTTPS 地址，Android 扫新二维码。验收真实的 PTT、BlackHole 出声和 Fn 联动。
-2. Android 跨中继修改地址时密码留空可能覆盖目标中继已存密码，详见[代码审查](dev/20270101-0538-REVIEW-fc4dbccc-relay-domain.md)第 4 项。
-3. Tauri macOS 真机验收包括 Keychain、签名和公证、辅助功能权限。
-4. 远期音频方向包括 UDP、Opus、FEC、反向声道和波形真实数据源。
+1. 在实体 Mac 更新 Remote Voice，确认钥匙串和辅助功能授权。用 Redmi 实际扫码，验收手机按住说话、BlackHole 2ch 出声和 Fn 联动。
+2. 当前 macOS 包使用临时签名，未做 Apple 公证。
+3. 远期音频方向包括 UDP、Opus、FEC、反向声道和波形真实数据源。
 
 ## 部署机备忘
 
 - 当前生产使用 `https://voice-lz.github.ren`，SSH 目标仅查本地私有部署说明。旧机不再适用，不要按历史计划迁移或回切。
 - 安装目录 `/opt/remote-voice`，使用专用系统用户 `remote-voice` 运行 [systemd 单元](../deploy/voice-lz.github.ren/remote-voice-server.service)。保留 `server/data/` 的目录、权限和正式登记文件。
-- Nginx 终止公网 HTTPS，代理到 `127.0.0.1:19432`。原生 TLS 的 `127.0.0.1:9432` 仅供登记。两者均不得对外开放。
+- Nginx 终止公网 HTTPS，代理到 `127.0.0.1:19432`。原生 TLS 的 `127.0.0.1:9432` 仅供旧共享目录登记。两者均不得对外开放。
 - 按[部署步骤](../deploy/voice-lz.github.ren/README.md)归档已推送的 `server/` 和 `deploy/voice-lz.github.ren/`，二进制单独构建并核对哈希。证书由 Certbot 续期，验证时限定 `--cert-name voice-lz.github.ren`。
 
 ## 本机环境备忘（Linux 开发机，历史）
@@ -128,22 +128,9 @@ Linux 服务器中继，写入 Mac 的 BlackHole 虚拟声卡**，使任意 Mac 
   Kotlin: `android-app/.../RelayClient.kt`；Python 已归档不再同步）
 - 局域网发现（PLAN-013）：UDP 与 TCP 同端口；探测串 `RV-DISCOVER-v1`（精确匹配）；
   应答 `{"v":1,"name","port"}`；同源 IP 1s 节流；server `-discovery=false` 可关
-- 信任模型：整张证书 DER 的 SHA-256 hex = 内部 TOFU，按 `host:port` 隔离（本地/远程
-  两份信任记录互不污染）
-- 心跳：客户端 10s PING / 40s 读超时；重连指数退避封顶 30s
-- 扫码配对载荷（PLAN-023）：`rv://<host>[:<port>]?s=<密码>&n=<设备名>`（n UTF-8
-  percent-encoding）；Mac 端临时密码区「二维码」出码（永久密码 QR 未做，需 Rust 读
-  Keychain）；Android「＋ 添加→扫码配对」解析落地（服务器切换+添加+自动重连），
-  zxing:core 3.5.3 为唯一 maven 依赖（零依赖约束修订，走腾讯 maven 镜像——开发机直连
-  Maven Central 不通）
-- TLS 信任双模式（PLAN-024）：`rvs://host:port`=标准 TLS（系统 CA+主机名验证，无 TOFU，
-  公网域名部署用）；`rv://`=自签 TOFU 不变。server `-cert/-key` 加载 LE 证书（缺省自签）。
-  公网部署：域名 A 记录 → certbot certonly → systemd ExecStart 加 -cert/-key +
-  renew deploy-hook 重启 → 客户端填 rvs://域名:9432（端口默认 9432，按 server 实际 -addr）。
-  Mac 标准验证根来自 webpki-roots（新 Rust 依赖，Mac 构建时 cargo fetch）
-
-- 认证：v3 Mac 设备身份（server 存 SHA-256(device_key)）→ REGISTER 秘密哈希；
-  手机只带规范化秘密的 SHA-256 hex
+- 默认公网使用 HTTPS 和主机名验证。个人模式仅在 HTTPS 代理入口启用。自托管原生 TLS 的 `rv://` 为 TOFU，`rvs://` 强制证书验证。
+- 心跳为 10 秒 PING、40 秒读超时。个人模式遇到同一 Mac 重连时验证设备身份并向旧连接发 PING，2 秒未收到回复才接管。
+- 个人配对码为 `rvp://host:443?s=手机秘密&d=设备ID&n=名称`，只交给信任的手机。Mac 设备密钥不进入二维码。Android 用 ZXing 扫码，按设备保存，每站最多 32 台。中继只保留在线会话，客户端重连时恢复。
 - UI V3.2 设计决定（实施界面时必须遵守）：仅保留公网连接（单服务器地址）、
   局域网发现已降级为测试工具（详见 `docs/ui-design/v3/index.html` 设计决定区）
 

@@ -355,3 +355,6 @@
 
 - **2027-01-01 06:08** | [PLAN-051-pair-mac.md](PLAN-051-pair-mac.md) → [PLAN-051-pair-mac-OUTCOME.md](PLAN-051-pair-mac-OUTCOME.md)
   摘要：完成个人配对中继、Android 0.2.2 与 Redmi 覆盖安装。审核签名和配置保留，25 轮个人配对回归通过。
+
+- **2027-01-01 06:21** | [PLAN-051-pair-mac.md](PLAN-051-pair-mac.md) → [PLAN-051-pair-mac-OUTCOME.md](PLAN-051-pair-mac-OUTCOME.md)
+  摘要：新站升级到 0335a1f，修复断网重连占位。Mac 二维码按整像素渲染，Android 在识别失败时重试一次，54 张样例通过。Redmi 已覆盖更新并核实配置保留。
