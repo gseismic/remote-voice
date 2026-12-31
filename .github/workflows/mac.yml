@@ -30,7 +30,7 @@ jobs:
           pnpm tauri build --target universal-apple-darwin --bundles app
           cd src-tauri/target/universal-apple-darwin/release/bundle/macos
           app="Remote Voice.app"
-          bin=$(defaults read "$PWD/$app/Contents/Info" CFBundleExecutable)
+          bin=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app/Contents/Info.plist")
           lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/$bin"
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"

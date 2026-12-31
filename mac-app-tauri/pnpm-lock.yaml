@@ -129,6 +129,12 @@ packages:
   '@tauri-apps/api@2.11.1':
     resolution: {integrity: sha512-M2FPuYND2m+wh5hfW9ZpSdxMPdEJovPBWwoHJmwUpysTYNHaOkVFN419m/K0LIgjb/7KU2vBgsUepJWugQCvAA==}
 
+  '@tauri-apps/cli-darwin-arm64@2.11.4':
+    resolution: {integrity: sha512-1ryOF3ZhpZ/nemHV5zVwBQBz9jDGKmKPvWPADOhc83ig0P4bMc2iER4NbC6r9sjeIZ6RVQ4g3RZIYvezhcl4TQ==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [darwin]
+
   '@tauri-apps/cli-darwin-x64@2.11.4':
     resolution: {integrity: sha512-uFsGQAAfuyz1k/yGLmkWfkBlgKAqZfxqlHmLWx81QU27RJWfmbNHCIq8T8w1e+VClleIuZUjpHWfoE4E3DLo3A==}
     engines: {node: '>= 10'}
@@ -419,6 +425,9 @@ snapshots:
 
   '@tauri-apps/api@2.11.1': {}
 
+  '@tauri-apps/cli-darwin-arm64@2.11.4':
+    optional: true
+
   '@tauri-apps/cli-darwin-x64@2.11.4':
     optional: true
 
@@ -451,6 +460,7 @@ snapshots:
 
   '@tauri-apps/cli@2.11.4':
     optionalDependencies:
+      '@tauri-apps/cli-darwin-arm64': 2.11.4
       '@tauri-apps/cli-darwin-x64': 2.11.4
       '@tauri-apps/cli-linux-arm-gnueabihf': 2.11.4
       '@tauri-apps/cli-linux-arm64-gnu': 2.11.4
