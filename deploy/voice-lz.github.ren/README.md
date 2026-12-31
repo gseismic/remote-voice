@@ -1,6 +1,6 @@
-# voice.github.ren 公网中继
+# voice-lz.github.ren 公网中继
 
-目标站点 `https://voice.github.ren`。上线状态见 [PLAN-050 结果](../../docs/dev/PLAN-050-relay-domain-OUTCOME.md)。SSH 目标用开发机私有说明中的地址，以下以环境变量 `RV_SSH` 表示。旧站独立保留，不能通过 HTTP 301 将旧的 Upgrade 长连接迁到新域名。
+目标站点 `https://voice-lz.github.ren`。上线状态见 [PLAN-050 结果](../../docs/dev/PLAN-050-relay-domain-OUTCOME.md)。SSH 目标用开发机私有说明中的地址，以下以环境变量 `RV_SSH` 表示。旧机不再使用。公网仅通过 HTTPS 接入。
 
 ## 首次部署
 
@@ -17,7 +17,7 @@
    (cd server && go vet . ./cmd/... ./internal/... && go test -race . ./cmd/... ./internal/...)
    scripts/build-server.sh linux-amd64
    tmp=$(mktemp -d)
-   git archive --format=tar.gz -o "$tmp/source.tar.gz" HEAD server deploy/voice.github.ren
+   git archive --format=tar.gz -o "$tmp/source.tar.gz" HEAD server deploy/voice-lz.github.ren
    cp server/dist/server-linux-amd64 "$tmp/"
    (cd "$tmp" && sha256sum source.tar.gz server-linux-amd64 > SHA256SUMS)
    stage=$(ssh "$RV_SSH" 'mktemp -d /root/remote-voice.XXXXXXXX')
@@ -39,12 +39,12 @@
    install -d -m 700 -o remote-voice -g remote-voice "$base/server/data"
    ```
 
-3. 保留原登记时，在启动前把上一台生产机的 `/opt/remote-voice/server/data/devices.json` 经 SSH 传到目标机的私有临时文件，核对两端 SHA-256 和 JSON 内容结构，设为 `remote-voice:remote-voice 0600`。仅在目标文件不存在时安装。禁止将管道直接重定向到正式文件。若服务已启动，导入后须重启才能加载。空库启动时按下文先登记 Mac。
+3. 本次首次部署使用空库，不从旧机迁移。按下文通过 SSH 隧道登记 Mac。后续升级保留本机数据目录，严禁覆盖 devices.json 或递归更改所有者。
 
 4. 安装服务，确认两个端口都只在回环监听。
 
    ```sh
-   D=/opt/remote-voice/deploy/voice.github.ren
+   D=/opt/remote-voice/deploy/voice-lz.github.ren
    install -m 644 "$D/remote-voice-server.service" /etc/systemd/system/
    systemctl daemon-reload
    systemctl enable --now remote-voice-server
@@ -58,8 +58,8 @@
 
 ```sh
 set -eu
-D=/opt/remote-voice/deploy/voice.github.ren
-site=/etc/nginx/sites-available/voice.github.ren.conf
+D=/opt/remote-voice/deploy/voice-lz.github.ren
+site=/etc/nginx/sites-available/voice-lz.github.ren.conf
 webroot=/var/lib/letsencrypt-remote-voice
 test ! -e "$site"
 install -d -m 755 "$webroot/.well-known/acme-challenge"
@@ -72,28 +72,28 @@ nginx -t && systemctl reload nginx
 
 ```sh
 set -eu
-D=/opt/remote-voice/deploy/voice.github.ren
+D=/opt/remote-voice/deploy/voice-lz.github.ren
 certbot certonly --webroot -w /var/lib/letsencrypt-remote-voice \
-  --cert-name voice.github.ren -d voice.github.ren --non-interactive
-install -m 644 "$D/nginx.conf" /etc/nginx/sites-available/voice.github.ren.conf
+  --cert-name voice-lz.github.ren -d voice-lz.github.ren --non-interactive
+install -m 644 "$D/nginx.conf" /etc/nginx/sites-available/voice-lz.github.ren.conf
 install -Dm 755 "$D/reload-nginx.sh" /etc/letsencrypt/renewal-hooks/deploy/remote-voice-reload-nginx.sh
 nginx -t && systemctl reload nginx
-certbot renew --dry-run --cert-name voice.github.ren
+certbot renew --dry-run --cert-name voice-lz.github.ren
 ```
 
 ## 登记 Mac
 
-已有登记且沿用同一 Mac 的设备身份时，直接修改 Mac 连接设置为 `https://voice.github.ren` 并连接。空库或新增 Mac 时，先在 Mac 上建立 SSH 隧道。
+已有登记且沿用同一 Mac 的设备身份时，直接修改 Mac 连接设置为 `https://voice-lz.github.ren` 并连接。空库或新增 Mac 时，先在 Mac 上建立 SSH 隧道。
 
 ```sh
 ssh -o ExitOnForwardFailure=yes -N -L 127.0.0.1:19432:127.0.0.1:9432 "$RV_SSH"
 ```
 
-Mac 暂填 `127.0.0.1:19432`，设置统一的服务器密码并连接，等到「等待手机」。随后切回 `https://voice.github.ren`，连接成功后关闭隧道。Android 扫描 Mac 新二维码，确认选中新的中继和 Mac。原有客户端保存的地址不会随升级变化。
+Mac 暂填 `127.0.0.1:19432`，设置统一的服务器密码并连接，等到「等待手机」。随后切回 `https://voice-lz.github.ren`，连接成功后关闭隧道。Android 扫描 Mac 新二维码，确认选中新的中继和 Mac。原有客户端保存的地址不会随升级变化。
 
 ## 验收和回退
 
-- HTTP 访问 `/healthz` 应 301 到同域 HTTPS。用 `curl -fsS https://voice.github.ren/healthz` 检查证书和响应正文 `remote-voice ok`。
-- `curl --http1.1 -i -m 3 -H 'Connection: Upgrade' -H 'Upgrade: remote-voice' https://voice.github.ren/relay` 应先返回 101，随后等待认证可能超时。
+- HTTP 访问 `/healthz` 应 301 到同域 HTTPS。用 `curl -fsS https://voice-lz.github.ren/healthz` 检查证书和响应正文 `remote-voice ok`。
+- `curl --http1.1 -i -m 3 -H 'Connection: Upgrade' -H 'Upgrade: remote-voice' https://voice-lz.github.ren/relay` 应先返回 101，随后等待认证可能超时。
 - `journalctl -u remote-voice-server` 确认 Mac 登记、手机登录、桥接与音频帧。真机检查 PTT、Fn 与 BlackHole 出声。
-- 需要回退时先确认旧站可用，在 Mac 恢复原 HTTPS 地址，手机切回旧中继。确认无新站连接后可停用新站软链，`nginx -t` 成功才重载，再停新站单元。保留数据和证书。
+- 首次部署无旧机回退。需要撤下新站时，确认无连接后移除本域名的 sites-enabled 软链，`nginx -t` 成功才重载，再停用本项目单元。保留正式数据和证书。后续升级前留存上一版二进制。

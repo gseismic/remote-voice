@@ -345,4 +345,4 @@
   摘要：Android 主界面顶部品牌栏常驻显示 `BuildConfig` 版本徽标（`v0.2.1 (3)`），版本提升为 0.2.1（versionCode 3）。`assembleDebug`/`lintDebug` 通过（0 错误、56 警告），APK SHA-256 `c0d5576c…`；已覆盖安装到 Redmi 真机并确认界面显示版本号，原应用数据与 Mac 条目保留。
 
 - **2027-01-01 05:38** | [PLAN-050-relay-domain.md](PLAN-050-relay-domain.md) → [PLAN-050-relay-domain-OUTCOME.md](PLAN-050-relay-domain-OUTCOME.md)
-  摘要：审查换域名链路，新增 voice.github.ren 独立配置，更新客户端默认入口和部署说明，修复 Go 登记与手机认证测试时序。发布状态见结果文件。
+  摘要：审查换域名链路，新增 voice-lz.github.ren 独立配置，更新客户端默认入口和部署说明，修复 Go 登记与手机认证测试时序。发布状态见结果文件。

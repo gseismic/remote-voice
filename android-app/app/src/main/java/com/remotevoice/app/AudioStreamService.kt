@@ -737,7 +737,7 @@ class AudioStreamService : Service() {
         const val KEY_USER_STOPPED = "user_stopped"
 
         // 首次手动配置时显示的公网中继，扫码可替换为 Mac 使用的地址。
-        const val DEFAULT_SERVER = "https://voice.github.ren"
+        const val DEFAULT_SERVER = "https://voice-lz.github.ren"
 
         /** 证书更换（PLAN-025）的统一文案。 */
         const val CERT_CHANGED_TEXT =

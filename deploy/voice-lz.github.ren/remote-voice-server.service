@@ -1,5 +1,5 @@
 [Unit]
-Description=remote-voice relay server (v4, HTTPS via nginx voice.github.ren)
+Description=remote-voice relay server (v4, HTTPS via nginx voice-lz.github.ren)
 After=network.target
 
 [Service]

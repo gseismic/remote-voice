@@ -1,6 +1,6 @@
 # voice.gpt60.com 部署（38.76.180.162）
 
-本文件记录 PLAN-046 旧站。新部署使用 [voice.github.ren](../voice.github.ren/README.md)。
+本文件记录 PLAN-046 旧站。新部署使用 [voice-lz.github.ren](../voice-lz.github.ren/README.md)。
 
 ## 拓扑
 
@@ -38,7 +38,7 @@
    rm -f /root/remote-voice.tar.gz /root/server-linux-amd64
    ```
 
-   迁移登记时按[新站的数据保护步骤](../voice.github.ren/README.md#首次部署)操作，勿直接写入正式 devices.json。
+   旧站已不适用。新站首次安装按[新站说明](../voice-lz.github.ren/README.md#首次部署)使用独立的数据目录。
 
 2. 安装 systemd 单元并启动：
 

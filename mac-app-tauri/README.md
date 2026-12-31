@@ -5,7 +5,7 @@
 ## 首次使用
 
 1. 在 Mac 上安装 BlackHole，运行 `brew install blackhole-2ch`。
-2. 打开 Remote Voice，在「连接设置」填写 `https://voice.github.ren` 和服务器密码。公网中继使用已登记的 Mac 身份。新设备的登记方式见[部署说明](../deploy/voice.github.ren/README.md#登记-mac)。
+2. 打开 Remote Voice，在「连接设置」填写 `https://voice-lz.github.ren` 和服务器密码。公网中继使用已登记的 Mac 身份。新设备的登记方式见[部署说明](../deploy/voice-lz.github.ren/README.md#登记-mac)。
 3. 连接后点击首页「二维码」。Android 扫码会自动连接这台 Mac，手机按住说话时音频写入 BlackHole。
 
 每台 Mac 有独立的设备身份。使用同一中继的 Mac 共用一个服务器密码，二维码通过设备身份匹配目标。
