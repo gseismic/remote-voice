@@ -1,6 +1,6 @@
 # 交接文档 (HANDOFF)
 
-更新时间：2027-01-01 06:24 (UTC+8)
+更新时间：2027-01-01 06:30 (UTC+8)
 
 ## 项目背景（零上下文可读）
 
@@ -20,13 +20,15 @@ Linux 服务器中继，写入 Mac 的 BlackHole 虚拟声卡**，使任意 Mac 
 | 目录 | 运行端 | 内容 | 状态 |
 |---|---|---|---|
 | `server/` | 公网 Linux | Go 中继（module `remote-voice/server`，零依赖）+ `cmd/fakephone` 调试工具 + `internal/discovery` 局域网发现应答 | ✅ go test -race 全绿；**已部署 voice-lz.github.ren**（见下） |
-| `mac-app-tauri/` | macOS | Rust/Tauri GUI（Tokio/rustls + cpal + Keychain），**唯一受支持 Mac 客户端**，pnpm 构建 | ✅ 0.4.1 macOS 通用包已构建，37 项原生测试通过，真机待验收；中继活跃期间阻止系统空闲休眠（PLAN-048） |
+| `mac-app-tauri/` | macOS | Rust/Tauri GUI（Tokio/rustls + cpal + Keychain），**唯一受支持 Mac 客户端**，pnpm 构建 | ✅ 0.4.1 macOS 通用包已构建，37 项原生测试通过，实体 Mac 已安装启动；中继活跃期间阻止系统空闲休眠（PLAN-048） |
 | `android-app/` | Android | Kotlin 采音（PTT、多设备单激活、局域网扫描、本地/远程双地址） | ✅ 0.2.2 (4) 已保留数据覆盖安装在 Redmi 上 |
 | `backup/mac-app/` | （已归档） | 早期 Python 客户端（GUI+CLI），PLAN-013 归档，仅参考实现 | 📦 协议变更不再同步 |
 
 ## 当前状态（截至 2027-01-01）
 
 ### 最近完成的重点
+
+**PLAN-052** 已安装并启动 Mac 0.4.1，备份旧版与配置，改正曾用地址。见[安装结果](dev/PLAN-052-mac-install-OUTCOME.md)。
 
 **PLAN-051** 已在新站启用个人配对。Mac 0.4.1 点「允许远程语音」，Android 0.2.2 (4) 点「扫码配对」，不需要 SSH、手填地址或服务器密码。关闭后保留配对，重置后所有手机需重扫。已在 Redmi 同签名覆盖安装 APK，保留应用数据。跨站切换时留空密码不再带入上一站的密码。见[联测结果](dev/PLAN-051-pair-mac-OUTCOME.md)。
 
@@ -83,7 +85,7 @@ Linux 服务器中继，写入 Mac 的 BlackHole 虚拟声卡**，使任意 Mac 
 
 ### 遗留问题（按优先级）
 
-1. 在实体 Mac 更新 Remote Voice，确认钥匙串和辅助功能授权。用 Redmi 实际扫码，验收手机按住说话、BlackHole 2ch 出声和 Fn 联动。
+1. 在实体 Mac 点「允许远程语音」，确认钥匙串和辅助功能授权。用 Redmi 实际扫码，验收手机按住说话、BlackHole 2ch 出声和 Fn 联动。
 2. 当前 macOS 包使用临时签名，未做 Apple 公证。
 3. 远期音频方向包括 UDP、Opus、FEC、反向声道和波形真实数据源。
 

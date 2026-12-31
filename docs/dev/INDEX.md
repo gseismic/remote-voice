@@ -361,3 +361,6 @@
 
 - **2027-01-01 06:24** | [PLAN-051-pair-mac.md](PLAN-051-pair-mac.md) → [PLAN-051-pair-mac-OUTCOME.md](PLAN-051-pair-mac-OUTCOME.md)
   摘要：Mac 0.4.1 双架构包已完成原生测试、临时签名与下载校验。最终 APK 覆盖升级后自动重连公网并向 Rust 端传入 100 帧音频。记录交付目录和实机待验收项。
+
+- **2027-01-01 06:30** | [PLAN-052-mac-install.md](PLAN-052-mac-install.md) → [PLAN-052-mac-install-OUTCOME.md](PLAN-052-mac-install-OUTCOME.md)
+  摘要：实体 Intel Mac 从 0.4.0 升级至 0.4.1，备份旧版与配置，仅更新曾用域名。验证签名、窗口、BlackHole 设备及新站 HTTPS。
