@@ -58,7 +58,14 @@ func TestPersonalPairing(t *testing.T) {
 	registerAndWait(t, mac, "客厅", "should-not-change-global")
 	other := ok(b)
 	registerAndWait(t, other, "书房", "")
-	reject(a, protocol.ReasonDeviceBusy)
+	duplicate := auth(a)
+	expectFrame(t, mac, protocol.FramePing, time.Second)
+	if err := protocol.WriteFrame(mac, protocol.FramePong, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(expectAuthErr(t, duplicate)); got != protocol.ReasonDeviceBusy {
+		t.Fatal(got)
+	}
 	// 个人配对不允许更改全局密码，不出现在共享目录。
 	legacy := ok(protocol.AuthRequest{Role: protocol.RolePhone, Secret: shared})
 	if len(mustRequestList(t, legacy).Macs) != 0 {
@@ -136,5 +143,38 @@ func TestPersonalPairingOptIn(t *testing.T) {
 	}
 	if got := string(expectAuthErr(t, conn)); got != protocol.ReasonBadRequest {
 		t.Fatal(got)
+	}
+}
+
+// 模拟代理未及时关闭的旧 TCP 会话，旧会话退出不能误删新占位。
+func TestPersonalSilentSessionReconnect(t *testing.T) {
+	srv := New(Config{PersonalPairing: true, Logger: log.New(io.Discard, "", 0)})
+	defer srv.Close()
+	proxy := httptest.NewServer(srv.RelayHTTPHandler())
+	defer proxy.Close()
+	key := strings.Repeat("c", 64)
+	id := "pair-" + credentialDigest(key)
+	payload, _ := json.Marshal(protocol.AuthRequest{Role: protocol.RolePairedMac, Proto: 4, DeviceID: id, DeviceKey: key, Secret: hashPassword(t, "temp")})
+	dialMac := func() net.Conn {
+		c := dialRelayUpgrade(t, proxy.Listener.Addr().String(), nil)
+		if err := protocol.WriteFrame(c, protocol.FrameAuth, payload); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	old := dialMac()
+	expectFrame(t, old, protocol.FrameAuthOK, time.Second)
+	current := dialMac()
+	expectFrame(t, old, protocol.FramePing, time.Second)
+	expectFrame(t, current, protocol.FrameAuthOK, 4*time.Second)
+	old.SetReadDeadline(time.Now().Add(time.Second))
+	if _, _, err := protocol.ReadFrame(old); err == nil {
+		t.Fatal("失联会话仍未关闭")
+	}
+	registerAndWait(t, current, "重连", "")
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	if active := srv.pairOnline[id]; active == nil || srv.macs[active].name != "重连" {
+		t.Fatal("新会话占位被删除")
 	}
 }

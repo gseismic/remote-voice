@@ -419,6 +419,10 @@ func (s *Server) detach(sess *session) *session {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if sess.probe != nil {
+		close(sess.probe)
+		sess.probe = nil
+	}
 	delete(s.pairSessions, sess)
 	if s.pairOnline[sess.deviceID] == sess {
 		delete(s.pairOnline, sess.deviceID)

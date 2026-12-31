@@ -75,15 +75,39 @@ func (s *Server) authPaired(sess *session, req protocol.AuthRequest) bool {
 		return false
 	}
 	if isMac {
-		if s.pairOnline[sess.deviceID] != nil {
+		old := s.pairOnline[sess.deviceID]
+		if old != nil {
+			if old.probe != nil {
+				s.mu.Unlock()
+				sess.reject(protocol.ReasonDeviceBusy, "reconnect in progress")
+				return false
+			}
+			probe := make(chan bool, 1)
+			old.probe = probe
 			s.mu.Unlock()
-			sess.reject(protocol.ReasonDeviceBusy, "device already online")
-			return false
+			// 失联时单向写也可能阻塞，不能让新 AUTH 一直等旧连接。
+			go old.writeFrame(protocol.FramePing, nil)
+			var alive bool
+			select {
+			case alive = <-probe:
+			case <-time.After(2 * time.Second):
+			}
+			s.mu.Lock()
+			old.probe = nil
+			current := s.pairOnline[sess.deviceID]
+			if s.closed || (current != nil && (current != old || alive)) {
+				s.mu.Unlock()
+				sess.reject(protocol.ReasonDeviceBusy, "device already online")
+				return false
+			}
 		}
 		s.pairSessions[sess] = struct{}{}
 		s.pairOnline[sess.deviceID] = sess
 		s.macs[sess] = &macReg{sess: sess, deviceID: sess.deviceID, name: "Mac"}
 		s.mu.Unlock()
+		if old != nil {
+			old.close()
+		}
 		return true
 	}
 	if req.Target == "" {

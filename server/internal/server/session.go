@@ -13,6 +13,7 @@ import (
 // 并发模型（内部接口契约）：每个会话恰好一个读 goroutine；
 // 所有写操作必须经 writeFrame 串行化，保证帧头与 payload 不被并发写撕裂。
 type session struct {
+	probe           chan bool         // 仅个人 Mac 重连冲突时使用，受 Server.mu 保护
 	pairSecret      string            // 个人 Mac 的手机凭据摘要，在线期间有效
 	pairs           map[string]string // 个人手机有权查询的设备和对应凭据摘要
 	srv             *Server
@@ -69,7 +70,14 @@ func (s *Server) readLoop(sess *session) {
 		case protocol.FramePing:
 			sess.writeFrame(protocol.FramePong, nil)
 		case protocol.FramePong:
-			// 收到即证明对端活性，读超时已在读取时刷新
+			s.mu.Lock()
+			if sess.probe != nil {
+				select {
+				case sess.probe <- true:
+				default:
+				}
+			}
+			s.mu.Unlock()
 		case protocol.FrameAudio:
 			sess.audioFrames.Add(1)
 			sess.audioBytes.Add(int64(len(payload)))
