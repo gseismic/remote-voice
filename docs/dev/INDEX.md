@@ -358,3 +358,6 @@
 
 - **2027-01-01 06:21** | [PLAN-051-pair-mac.md](PLAN-051-pair-mac.md) → [PLAN-051-pair-mac-OUTCOME.md](PLAN-051-pair-mac-OUTCOME.md)
   摘要：新站升级到 0335a1f，修复断网重连占位。Mac 二维码按整像素渲染，Android 在识别失败时重试一次，54 张样例通过。Redmi 已覆盖更新并核实配置保留。
+
+- **2027-01-01 06:24** | [PLAN-052-desktop-design.md](PLAN-052-desktop-design.md) → [PLAN-052-desktop-design-OUTCOME.md](PLAN-052-desktop-design-OUTCOME.md)
+  摘要：完成[跨平台桌面接收端设计](../design/desktop-20270101-cross-platform.md)，覆盖 Mac 兼容、Windows 虚拟线缆、Linux 虚拟麦克风、听写边界和 14 条验收用例。记录隔离 PulseAudio 回录与晚开录音实验。仅交付文档，未改动客户端、登记或生产中继。
