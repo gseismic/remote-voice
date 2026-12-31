@@ -364,3 +364,6 @@
 
 - **2027-01-01 06:30** | [PLAN-052-mac-install.md](PLAN-052-mac-install.md) → [PLAN-052-mac-install-OUTCOME.md](PLAN-052-mac-install-OUTCOME.md)
   摘要：实体 Intel Mac 从 0.4.0 升级至 0.4.1，备份旧版与配置，仅更新曾用域名。验证签名、窗口、BlackHole 设备及新站 HTTPS。
+
+- **2027-01-01 06:35** | [PLAN-053-desktop-design.md](PLAN-053-desktop-design.md) → [PLAN-053-desktop-design-OUTCOME.md](PLAN-053-desktop-design-OUTCOME.md)
+  摘要：完成[跨平台桌面接收端设计](../design/desktop-20270101-cross-platform.md)，覆盖 Mac 兼容、Windows 虚拟线缆、Linux 虚拟麦克风、听写边界和 14 条验收用例。记录隔离 PulseAudio 回录与晚开录音实验。仅交付文档，未改动客户端、登记或生产中继。
