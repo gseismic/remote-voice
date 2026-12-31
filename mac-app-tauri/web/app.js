@@ -385,6 +385,8 @@ function renderPairingQr(uri) {
     return null;
   }
   const count = qr.getModuleCount();
+  // 每格使用整数像素，四边各留至少 4 格白边，避免取整后定位图案失真。
+  const size = count * Math.floor(300 / (count + 8));
   const cells = [];
   for (let y = 0; y < count; y++) {
     for (let x = 0; x < count; x++) {
@@ -393,7 +395,7 @@ function renderPairingQr(uri) {
       }
     }
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${count} ${count}" ` +
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${count} ${count}" ` +
     `shape-rendering="crispEdges"><rect width="${count}" height="${count}" fill="#fff"/>` +
     `<g fill="#111">${cells.join("")}</g></svg>`;
 }
@@ -409,7 +411,7 @@ async function showPairingQr() {
   if (state.personal && !state.remote_allowed) return;
   setText($("qr-hint"), state.personal
     ? "用 Android 的「扫码配对」扫描一次。持码者可向本机传音，请勿分享截图。"
-    : "手机端「＋ 添加 → 扫码配对」对准本二维码；内含服务器地址与密码");
+    : "在手机端点「扫码配对」对准本二维码，内含服务器地址与密码");
   const svg = renderPairingQr(payload);
   if (!svg) {
     showToast("二维码生成失败", "error");

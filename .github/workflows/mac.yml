@@ -31,7 +31,7 @@ jobs:
           cd src-tauri/target/universal-apple-darwin/release/bundle/macos
           app="Remote Voice.app"
           bin=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app/Contents/Info.plist")
-          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/$bin"
+          lipo "$app/Contents/MacOS/$bin" -verify_arch arm64 x86_64
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"
           ditto -c -k --keepParent "$app" "$RUNNER_TEMP/Remote-Voice-Mac.zip"
