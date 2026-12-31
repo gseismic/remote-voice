@@ -4,7 +4,9 @@ Mac 麦克风硬件损坏的替代方案：**Android 手机采音 → 中继服�
 全链路自研、完全可控：TLS 加密，按住说话（PTT），手机按下不仅出声、还联动 Mac 端模拟 Fn
 触发系统语音输入。协议 v4 服务器密码 + Mac 目录：一个密码控制服务器上全部 Mac。
 
-**只在 Mac 设置一次服务器地址和密码。** Mac 连接 [`https://voice.gpt60.com`](https://voice.gpt60.com) 后出示二维码，手机扫码会自动连接这台 Mac，显示「已就绪」后即可按住说话。手动添加中继可查看目录、连接多台 Mac 并左右滑动切换。
+**只在 Mac 设置一次服务器地址和密码。** Mac 连接 [`https://voice.github.ren`](https://voice.github.ren) 后出示二维码，手机扫码会自动连接这台 Mac，显示「已就绪」后即可按住说话。手动添加中继可查看目录、连接多台 Mac 并左右滑动切换。
+
+换域名时，在 Mac 修改已保存的地址并重新连接，再用 Android 扫新二维码。新站没有该 Mac 的登记时，先按[登记流程](deploy/voice.github.ren/README.md#登记-mac)操作。
 
 ## 使用前
 
@@ -74,7 +76,7 @@ brew install pnpm                           # 或 corepack enable pnpm
 cd mac-app-tauri && pnpm install && pnpm run tauri build   # 开发调试用 pnpm run tauri dev
 ```
 
-启动后在连接设置填写 `https://voice.gpt60.com` 并设置**服务器密码**（≥12 位）。公网中继使用已登记的 Mac 身份，新增 Mac 可参考[登记流程](deploy/voice.gpt60.com/README.md#登记-mac)。连接成功后在首页点「二维码」。
+启动后在连接设置填写 `https://voice.github.ren` 并设置**服务器密码**（≥12 位）。公网中继使用已登记的 Mac 身份，新增 Mac 可参考[登记流程](deploy/voice.github.ren/README.md#登记-mac)。连接成功后在首页点「二维码」。
 会议软件/输入法把麦克风选成 BlackHole 2ch；手机按住说话时 Mac 自动模拟 Fn 触发语音输入。
 
 ### 3. Android
@@ -103,6 +105,6 @@ cd android-app && ./gradlew assembleDebug
 - 交接档案（项目背景/状态/演进）：[docs/HANDOFF.md](docs/HANDOFF.md)
 - 设计与计划：`docs/design/`（多 Mac 自助入网、扫码配对、TLS CA 模式等）、`docs/dev/`（计划/结果/评审，索引见 [docs/dev/INDEX.md](docs/dev/INDEX.md)）
 - 部署：server/[DEPLOY.md](server/DEPLOY.md)（服务器）、android-app/[BUILD.md](android-app/BUILD.md)（Android 构建环境）
-- 公网域名、HTTPS、证书续期和 Mac 登记见 [voice.gpt60.com 部署](deploy/voice.gpt60.com/README.md)。
+- 公网域名、HTTPS、证书续期和 Mac 登记见 [voice.github.ren 部署](deploy/voice.github.ren/README.md)。
 
 公网 HTTPS 入口仅接受已登记的 Mac。原生 TLS 入口支持自助登记，生产配置将该入口绑定到服务器回环地址。

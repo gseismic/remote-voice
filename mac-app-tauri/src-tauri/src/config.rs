@@ -342,11 +342,11 @@ mod tests {
         assert_eq!(tls_mode(" voice.example.com "), TlsMode::Auto);
         assert_eq!(tls_mode("RVS://voice.example.com:9432"), TlsMode::Strict);
         assert_eq!(tls_mode("rv://192.168.1.10:9432"), TlsMode::Tofu);
-        assert_eq!(tls_mode("HTTPS://voice.gpt60.com/"), TlsMode::Https);
-        assert_eq!(server_key("HTTPS://voice.gpt60.com/").unwrap(), "voice.gpt60.com:443");
+        assert_eq!(tls_mode("HTTPS://voice.example.com/"), TlsMode::Https);
+        assert_eq!(server_key("HTTPS://voice.example.com/").unwrap(), "voice.example.com:443");
         assert_eq!(server_key("https://[::1]:8443").unwrap(), "[::1]:8443");
-        assert!(parse_server("https://voice.gpt60.com/a").is_err());
-        assert!(parse_server("https://voice.gpt60.com?s=a").is_err());
+        assert!(parse_server("https://voice.example.com/a").is_err());
+        assert!(parse_server("https://voice.example.com?s=a").is_err());
     }
 
     #[test]

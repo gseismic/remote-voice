@@ -925,7 +925,7 @@ mod tests {
                 proxy.write_all(response.as_bytes()).await.unwrap();
             });
             let mut stream = BufReader::new(client);
-            let result = upgrade_https(&mut stream, "voice.gpt60.com:443").await;
+            let result = upgrade_https(&mut stream, "voice.example.com:443").await;
             assert_eq!(result.is_ok(), accepted);
             if accepted {
                 assert_eq!(stream.read_u8().await.unwrap(), protocol::FRAME_AUTH_OK);

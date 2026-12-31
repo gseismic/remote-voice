@@ -13,6 +13,7 @@ android-app/local.properties
 *.apk
 
 # 本地工具状态
+/.secret.md
 .sisyphus/
 server/server
 
@@ -29,7 +30,7 @@ server/token.txt
 # Rust/Tauri Mac 客户端
 mac-app-tauri/node_modules/
 mac-app-tauri/dist/
-mac-app-tauri/src-tauri/target/
+mac-app-tauri/src-tauri/target
 mac-app-tauri/src-tauri/gen/
 
 # 构建产物（build 脚本输出）

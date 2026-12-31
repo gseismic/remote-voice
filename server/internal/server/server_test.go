@@ -122,7 +122,7 @@ func authMacReq(t *testing.T, conn net.Conn, deviceID, deviceKey string) {
 	}
 }
 
-func registerReq(t *testing.T, conn net.Conn, name, password string) {
+func registerAndWait(t *testing.T, conn net.Conn, name, password string) {
 	t.Helper()
 	hash := ""
 	if password != "" {
@@ -132,6 +132,11 @@ func registerReq(t *testing.T, conn net.Conn, name, password string) {
 	if err := protocol.WriteFrame(conn, protocol.FrameRegister, payload); err != nil {
 		t.Fatalf("write REGISTER: %v", err)
 	}
+	// 同一连接按帧顺序处理，等 REGISTER 被消费后再让另一连接登录。
+	if err := protocol.WriteFrame(conn, protocol.FramePing, nil); err != nil {
+		t.Fatal(err)
+	}
+	expectFrame(t, conn, protocol.FramePong, 2*time.Second)
 }
 
 // expectFrame 读到指定类型帧并返回 payload；读到 AUTH_ERR 时以错误信息失败。
@@ -176,7 +181,7 @@ func mustRegMac(t *testing.T, addr, name, password string) (net.Conn, string) {
 	deviceKey := fmt.Sprintf("%064x", seq)
 	authMacReq(t, mac, deviceID, deviceKey)
 	expectFrame(t, mac, protocol.FrameAuthOK, 2*time.Second)
-	registerReq(t, mac, name, password)
+	registerAndWait(t, mac, name, password)
 	return mac, deviceID
 }
 
@@ -594,7 +599,7 @@ func TestRegisterLiveUpdatePassword(t *testing.T) {
 	macOffline := deviceID
 
 	// 同一 Mac 热更密码为 V2
-	registerReq(t, mac, "MacBook", "PW-V2")
+	registerAndWait(t, mac, "MacBook", "PW-V2")
 
 	// 登录会话不依赖桥，直接验证旧密码失效/新密码生效
 	oldConn := dial(t, addr)
@@ -869,7 +874,7 @@ func TestTLSHandshakeFailureDoesNotKillServer(t *testing.T) {
 	deviceID := "tls-after-attack"
 	authMacReq(t, mac, deviceID, fmt.Sprintf("%064x", 1003))
 	expectFrame(t, mac, protocol.FrameAuthOK, 2*time.Second)
-	registerReq(t, mac, "MacBook", "TLS-1")
+	registerAndWait(t, mac, "MacBook", "TLS-1")
 
 	phone := dialTLS()
 	authPhoneReq(t, phone, "TLS-1", deviceID)

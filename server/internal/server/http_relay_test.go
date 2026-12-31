@@ -47,11 +47,7 @@ func TestHTTPRelayAuthenticatesAndBridges(t *testing.T) {
 	}
 	mac := dialRelayUpgrade(t, addr, firstFrame.Bytes())
 	expectFrame(t, mac, protocol.FrameAuthOK, 2*time.Second)
-	registerReq(t, mac, "测试 Mac", password)
-	if err := protocol.WriteFrame(mac, protocol.FramePing, nil); err != nil {
-		t.Fatal(err)
-	}
-	expectFrame(t, mac, protocol.FramePong, 2*time.Second)
+	registerAndWait(t, mac, "测试 Mac", password)
 
 	phone := dialRelayUpgrade(t, addr, nil)
 	authPhoneReq(t, phone, password, deviceID)

@@ -1,6 +1,6 @@
 # voice.gpt60.com 部署（38.76.180.162）
 
-本文件描述**当前生产部署**。历史部署机 `118.193.40.160` 保持原样，仅作回滚（见文末）。
+本文件记录 PLAN-046 旧站。新部署使用 [voice.github.ren](../voice.github.ren/README.md)。
 
 ## 拓扑
 
@@ -33,19 +33,12 @@
    mkdir -p /opt/remote-voice
    tar -xzf /root/remote-voice.tar.gz -C /opt/remote-voice
    install -m 755 /root/server-linux-amd64 /opt/remote-voice/server/server-linux
-   chown -R root:root /opt/remote-voice
+   # 由 root 安装程序文件，保留已有 server/data 及其文件的属主。
    install -d -m 700 -o remote-voice -g remote-voice /opt/remote-voice/server/data
    rm -f /root/remote-voice.tar.gz /root/server-linux-amd64
    ```
 
-   迁移既有登记（旧机 → 新机，只传数据、不落开发机磁盘）：
-
-   ```sh
-   ssh ubuntu@118.193.40.160 'sudo cat /home/ubuntu/services/server/data/devices.json' \
-     | ssh root@38.76.180.162 'umask 077; cat > /opt/remote-voice/server/data/devices.json
-         chown remote-voice:remote-voice /opt/remote-voice/server/data/devices.json
-         chmod 600 /opt/remote-voice/server/data/devices.json'
-   ```
+   迁移登记时按[新站的数据保护步骤](../voice.github.ren/README.md#首次部署)操作，勿直接写入正式 devices.json。
 
 2. 安装 systemd 单元并启动：
 
