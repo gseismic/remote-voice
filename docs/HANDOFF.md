@@ -1,12 +1,12 @@
 # 交接文档 (HANDOFF)
 
-更新时间：2026-12-18 03:20 (UTC+8)
+更新时间：2027-01-01 05:44 (UTC+8)
 
 ## 项目背景（零上下文可读）
 
 用户的 Mac 麦克风硬件损坏。本项目实现替代方案：**Android 手机采音，经用户自有的公网
 Linux 服务器中继，写入 Mac 的 BlackHole 虚拟声卡**，使任意 Mac 应用把这条链路当作麦克风。
-全部自研、完全可控；不依赖域名（TLS 用自签证书 + 客户端内部 TOFU 固定）。
+公网中继使用标准 HTTPS 和 HTTP/1.1 Upgrade，首次登记通过 SSH 隧道连接回环 TLS 入口。
 
 - 目标原始记录：`GOAL.md`
 - 设计文档目录：`docs/design/`（协议、多 Mac 自助入网、局域网发现等）
@@ -20,14 +20,18 @@ Linux 服务器中继，写入 Mac 的 BlackHole 虚拟声卡**，使任意 Mac 
 
 | 目录 | 运行端 | 内容 | 状态 |
 |---|---|---|---|
-| `server/` | 公网 Linux | Go 中继（module `remote-voice/server`，零依赖）+ `cmd/fakephone` 调试工具 + `internal/discovery` 局域网发现应答 | ✅ go test -race 全绿；**已部署 38.76.180.162**（见下） |
+| `server/` | 公网 Linux | Go 中继（module `remote-voice/server`，零依赖）+ `cmd/fakephone` 调试工具 + `internal/discovery` 局域网发现应答 | ✅ go test -race 全绿；**已部署 voice-lz.github.ren**（见下） |
 | `mac-app-tauri/` | macOS | Rust/Tauri GUI（Tokio/rustls + cpal + Keychain），**唯一受支持 Mac 客户端**，pnpm 构建 | ✅ Rust 测试/clippy/前端/Linux bundle 通过；macOS 真机待验收；中继活跃期间阻止系统空闲休眠（PLAN-048） |
 | `android-app/` | Android | Kotlin 采音（PTT、多设备单激活、局域网扫描、本地/远程双地址） | ✅ assembleDebug 通过；真机验收进行中（见联测记录） |
 | `backup/mac-app/` | （已归档） | 早期 Python 客户端（GUI+CLI），PLAN-013 归档，仅参考实现 | 📦 协议变更不再同步 |
 
-## 当前状态（截至 2026-12-14）
+## 当前状态（截至 2027-01-01）
 
 ### 最近完成的重点
+
+**PLAN-050** 已将公网中继部署到 `https://voice-lz.github.ren`。本次独立建库，未迁移旧机登记。上次迁移的免配对结论不适用于新站。详见 [结果](dev/PLAN-050-relay-domain-OUTCOME.md)。
+
+### 历史工作
 
 0. **PLAN-048（Mac 中继期间阻止系统空闲休眠）**：根因是本机 `pmset sleep 1`（空闲约
    1 分钟进入系统睡眠）且 Mac 客户端只在手机建桥后由 BlackHole 音频上下文顺带持有
@@ -78,44 +82,17 @@ Linux 服务器中继，写入 Mac 的 BlackHole 虚拟声卡**，使任意 Mac 
 
 ### 遗留问题（按优先级）
 
-1. **新机公网联测（PLAN-046 后续）**：Mac App 已重启并重连到新机（`38.76.180.162:443`），
-   手机自动重桥，服务器侧已见音频帧；**待人工确认** Mac 端 BlackHole 实际出声与完整 PTT 闭环。
-   新增 Mac 必须经 `ssh -N -L 19432:127.0.0.1:9432 root@38.76.180.162` 登记（9432 仅回环）。
-2. **旧机 118.193.40.160 处置**：仍在线且保留完整服务与证书，作为回滚；新机稳定后可停用。
-3. Tauri macOS 真机验收：Keychain、BlackHole 实际出声、签名/公证（沿用 PLAN-010 遗留）+
-   辅助功能权限授权与 Fn→语音输入真机效果（PLAN-019）；两端必须安装新版。
-4. 音频演化方向（远期）：UDP+Opus+FEC、反向声道、波形真实数据源。
+1. **新机公网联测**。按[登记 Mac](../deploy/voice-lz.github.ren/README.md#登记-mac)先建立隧道，登记后改成新 HTTPS 地址，Android 扫新二维码。验收真实的 PTT、BlackHole 出声和 Fn 联动。
+2. Android 跨中继修改地址时密码留空可能覆盖目标中继已存密码，详见[代码审查](dev/20270101-0538-REVIEW-fc4dbccc-relay-domain.md)第 4 项。
+3. Tauri macOS 真机验收包括 Keychain、签名和公证、辅助功能权限。
+4. 远期音频方向包括 UDP、Opus、FEC、反向声道和波形真实数据源。
 
-## 部署机备忘（38.76.180.162，root@）
+## 部署机备忘
 
-- **当前生产**：`voice.gpt60.com` → `38.76.180.162`，Nginx 443 + Let's Encrypt。
-- 目录：`/opt/remote-voice/`（`server/` + `deploy/`，`root:root`）；数据
-  `/opt/remote-voice/server/data/`（`remote-voice:remote-voice`，0700；含 `devices.json`
-  与自签证书，**勿覆盖**）。
-- 服务：systemd `remote-voice-server`（User=`remote-voice`，无登录系统用户），
-  `-addr 127.0.0.1:9432 -http-addr 127.0.0.1:19432 -data ./data`，已 enable；
-  单元见 [deploy/voice.gpt60.com/remote-voice-server.service](../deploy/voice.gpt60.com/remote-voice-server.service)。
-- **发布流程**（开发机）：`scripts/build-server.sh linux-amd64` →
-  `git archive HEAD server deploy` → `scp` 上传 → 解包并替换二进制；**不要 `git clone`**
-  （历史可能含敏感信息），**不要覆盖 `server/data/`**。详见
-  [deploy/voice.gpt60.com/README.md](../deploy/voice.gpt60.com/README.md)。
-- 证书：`/etc/letsencrypt/live/voice.gpt60.com/`；续期 hook
-  `/etc/letsencrypt/renewal-hooks/deploy/remote-voice-reload-nginx.sh`。该机 certbot 1.21
-  **不支持 `--run-deploy-hooks`**，验证用 `certbot renew --dry-run`。
-- 同机还有 `api.gpt60.com`（`gpt60.service`、用户 `gpt60`、目录 `/opt/services.agent`），
-  与本中继互不影响。该机**没有 ubuntu 用户**。
-- 端口：公网只开 80/443；9432/19432 仅回环。登记新 Mac：
-  `ssh -N -L 19432:127.0.0.1:9432 root@38.76.180.162`，Mac 填 `127.0.0.1:19432`。
-
-## 旧部署机（118.193.40.160，ubuntu@，仅回滚）
-
-- 源码 `/home/ubuntu/services/`（非 Git 仓库），systemd `remote-voice-server` +
-  drop-in `remote-voice-server.service.d/https.conf`，Nginx 站点与证书保留，**仍在运行**。
-- 回滚：`voice.gpt60.com` A 记录切回旧机；新机执行
-  `rm /etc/nginx/sites-enabled/voice.gpt60.com.conf && nginx -t && systemctl reload nginx`
-  并 `systemctl disable --now remote-voice-server`。
-- 旧自签证书指纹 `4701635e…`（仅历史参考；HTTPS 模式不使用 TOFU）。
-- 旧同步命令（rsync + `--exclude server/data/`）保留在 git 历史中，**今后以新机流程为准**。
+- 当前生产使用 `https://voice-lz.github.ren`，SSH 目标仅查本地私有部署说明。旧机不再适用，不要按历史计划迁移或回切。
+- 安装目录 `/opt/remote-voice`，使用专用系统用户 `remote-voice` 运行 [systemd 单元](../deploy/voice-lz.github.ren/remote-voice-server.service)。保留 `server/data/` 的目录、权限和正式登记文件。
+- Nginx 终止公网 HTTPS，代理到 `127.0.0.1:19432`。原生 TLS 的 `127.0.0.1:9432` 仅供登记。两者均不得对外开放。
+- 按[部署步骤](../deploy/voice-lz.github.ren/README.md)归档已推送的 `server/` 和 `deploy/voice-lz.github.ren/`，二进制单独构建并核对哈希。证书由 Certbot 续期，验证时限定 `--cert-name voice-lz.github.ren`。
 
 ## 本机环境备忘（Linux 开发机，历史）
 

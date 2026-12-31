@@ -346,3 +346,6 @@
 
 - **2027-01-01 05:38** | [PLAN-050-relay-domain.md](PLAN-050-relay-domain.md) → [PLAN-050-relay-domain-OUTCOME.md](PLAN-050-relay-domain-OUTCOME.md)
   摘要：审查换域名链路，新增 voice-lz.github.ren 独立配置，更新客户端默认入口和部署说明，修复 Go 登记与手机认证测试时序。发布状态见结果文件。
+
+- **2027-01-01 05:48** | [PLAN-050-relay-domain.md](PLAN-050-relay-domain.md) → [PLAN-050-relay-domain-OUTCOME.md](PLAN-050-relay-domain-OUTCOME.md)
+  摘要：已部署 093cadd 至 voice-lz.github.ren，公网 HTTPS、101、隔离双端音频及 PTT、正式未登记拒绝、SSH 隧道和续期演练均通过。旧机不再使用，新机待真实 Mac 首次登记。
