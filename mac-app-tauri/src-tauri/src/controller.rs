@@ -98,6 +98,11 @@ impl AppState {
         }
     }
 
+    /// 个人配对关闭后，重启不能通过自动连接重新开启授权。
+    fn should_connect_on_startup(&self) -> bool {
+        !self.personal || self.remote_allowed
+    }
+
     /// 重复的 TALK-on 不能重新按下手动释放的 Fn。释放失败时允许 TALK-off 再试。
     fn update_talking(&mut self, on: bool) -> Option<InjectMode> {
         let changed = self.talking != on;
@@ -425,17 +430,19 @@ impl AppController {
                 .config
                 .lock()
                 .map_err(|_| CommandError::new("config-lock", "配置状态锁已损坏"))?;
+            let mut next = config.clone();
             if config::personal(&server) != config::personal(&config.server) {
-                config.remote_allowed = false;
+                next.remote_allowed = false;
             }
-            config.server = server.clone();
-            config.name = name.clone();
-            config.audio_device = audio_device.clone();
-            config.auto_reconnect = auto_reconnect;
-            config.dictation_enabled = dictation_enabled;
-            config.dictation_mode = dictation_mode.clone();
-            config::save(&config)
+            next.server = server.clone();
+            next.name = name.clone();
+            next.audio_device = audio_device.clone();
+            next.auto_reconnect = auto_reconnect;
+            next.dictation_enabled = dictation_enabled;
+            next.dictation_mode = dictation_mode.clone();
+            config::save_to(&self.config_dir.join("config.json"), &next)
                 .map_err(|error| CommandError::new("config-write", error.to_string()))?;
+            *config = next;
         }
         self.update_state(|state| {
             if state.personal != config::personal(&server) {
@@ -1063,7 +1070,7 @@ pub fn run_tauri() {
             }
             if setup_controller
                 .snapshot()
-                .map(|state| !state.personal || state.remote_allowed)
+                .map(|state| state.should_connect_on_startup())
                 .unwrap_or(false)
             {
                 let _ = setup_controller.connect();
@@ -1245,3 +1252,6 @@ mod tests {
         assert_eq!(urlencode("书房"), "%E4%B9%A6%E6%88%BF");
     }
 }
+
+#[cfg(test)]
+mod baseline;

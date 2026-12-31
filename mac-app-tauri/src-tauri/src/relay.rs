@@ -612,6 +612,8 @@ impl RelayClient {
 
         self.send_register(writer).await?;
         (self.events)(RelayEvent::Registered);
+        // 每次重连都从未建桥开始，迟到的音频和 TALK 不得重启设备或触发按键。
+        let mut bridged = false;
         let mut pings = interval(PING_INTERVAL);
         pings.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
@@ -628,7 +630,7 @@ impl RelayClient {
                 frame = frames.recv() => {
                     let (frame_type, payload) = frame
                         .ok_or_else(|| RelayFailure::Network("服务器连接已关闭".to_string()))?;
-                    self.handle_frame(writer, frame_type, &payload).await?;
+                    self.handle_frame(writer, &mut bridged, frame_type, &payload).await?;
                 }
             }
         }
@@ -719,6 +721,7 @@ impl RelayClient {
     async fn handle_frame<W: AsyncWrite + Unpin>(
         &self,
         writer: &mut W,
+        bridged: &mut bool,
         frame_type: u8,
         payload: &[u8],
     ) -> Result<(), RelayFailure> {
@@ -729,13 +732,15 @@ impl RelayClient {
             }
             protocol::FRAME_PONG => Ok(()),
             protocol::FRAME_PEER_STATE => {
-                if payload.first() == Some(&protocol::PEER_ONLINE) {
+                if payload == [protocol::PEER_ONLINE] && !*bridged {
+                    *bridged = true;
                     match self.sink.start() {
                         Ok(()) => self.report_audio_ready(),
                         Err(error) => self.report_audio_failure(error),
                     }
                     (self.events)(RelayEvent::PeerOnline);
-                } else if payload.first() == Some(&protocol::PEER_OFFLINE) {
+                } else if payload == [protocol::PEER_OFFLINE] && *bridged {
+                    *bridged = false;
                     self.sink.stop();
                     if let Ok(mut latch) = self.audio_error.lock() {
                         latch.note_ok();
@@ -744,9 +749,11 @@ impl RelayClient {
                 }
                 Ok(())
             }
-            protocol::FRAME_AUDIO => {
+            protocol::FRAME_AUDIO if *bridged => {
                 match self.sink.feed(payload) {
                     Ok(()) => self.clear_audio_error_if_needed(),
+                    // 坏帧与设备故障无关，重建流无法修复它。
+                    Err(AudioError::InvalidFrame) => return Ok(()),
                     Err(error) => {
                         self.report_audio_failure(error);
                         self.retry_audio_start();
@@ -758,10 +765,8 @@ impl RelayClient {
                 }
                 Ok(())
             }
-            protocol::FRAME_TALK => {
-                (self.events)(RelayEvent::PeerTalking {
-                    on: payload.first() == Some(&0x01),
-                });
+            protocol::FRAME_TALK if *bridged && matches!(payload, [0] | [1]) => {
+                (self.events)(RelayEvent::PeerTalking { on: payload == [1] });
                 Ok(())
             }
             protocol::FRAME_EVENT => match protocol::parse_event(payload) {
@@ -1123,8 +1128,13 @@ mod tests {
             protocol::write_frame(&mut server_io, protocol::FRAME_PING, &[])
                 .await
                 .unwrap();
-            let (frame_type, _) = protocol::read_frame(&mut server_io).await.unwrap();
-            assert_eq!(frame_type, protocol::FRAME_PONG);
+            loop {
+                let (frame_type, _) = protocol::read_frame(&mut server_io).await.unwrap();
+                if frame_type == protocol::FRAME_PONG {
+                    break;
+                }
+                assert_eq!(frame_type, protocol::FRAME_PING);
+            }
             command_sender.send(ClientCommand::Stop).unwrap();
             let _ = release_receiver.await;
         });
@@ -1376,7 +1386,8 @@ mod tests {
 
         // 断言回落确实发生过（存在 TOFU 记录）且从未进入 cert-changed 死局
         assert!(tofu.lock().unwrap().is_some());
-        assert!(sink_capture.stats().frames >= 0);
+        // 本脚本只发送 TALK，不能凭说话状态合成音频。
+        assert_eq!(sink_capture.stats().frames, 0);
         assert!(!events_log
             .lock()
             .unwrap()
@@ -1527,3 +1538,6 @@ mod tests {
             .any(|event| matches!(event, RelayEvent::Registered)));
     }
 }
+
+#[cfg(test)]
+mod baseline;

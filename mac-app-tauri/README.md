@@ -75,4 +75,19 @@ pnpm run build
 node --check web/app.js
 ```
 
-核心测试包含帧边界、v3 AUTH/REGISTER 顺序、真实 TCP/TLS TOFU、身份持久化、秘密存储和音频 sink；BlackHole 实际输出需要在 macOS 真机上验证。
+核心测试包含帧边界、v4 AUTH/REGISTER 顺序、真实 TCP/TLS TOFU、身份持久化、秘密存储和音频 sink。BlackHole 实际输出需要在 macOS 真机上验证。
+
+### 桌面兼容基准
+
+在仓库根目录执行。需要 Go ≥ 1.22 和能运行上述 Rust 测试的构建环境。默认路径不用声卡，两个回录选项会向指定虚拟设备写测试音并单独打开录音流。回录前请退出正在使用该虚拟麦克风的会议、监听和录音应用，以免它们收到测试音或混入其他声音。
+
+```bash
+scripts/test-desktop-baseline.sh               # 本地中继 + 假设备，约 20 秒
+scripts/test-desktop-baseline.sh --pulse       # Linux 私有 PulseAudio，约 25 秒
+scripts/test-desktop-baseline.sh --blackhole   # macOS 唯一的 BlackHole 2ch，约 25 秒
+```
+
+- 脚本启动[内存测试中继](../server/testdata/desktop-relay/main.go)。模拟手机先走共享登记，再走个人配对。套接字只连接回环地址，在 TLS 终止之后注入，个人模式实际执行 HTTP Upgrade。测试不使用已有手机配对、生产中继或系统钥匙串。TLS 验证由常规 Rust 测试覆盖。
+- Linux 需 `pulseaudio`、`pactl` 和 ALSA 的 Pulse 插件（Ubuntu 的 `libasound2-plugins`）。脚本在私有套接字上创建虚拟输出和重映射源，退出清理。测试流请求每周期 1440 个样本，以实际协商值为准。此路径只用于测试 CPAL，尚未交付 Linux 设备管理和安装包。
+- macOS 需安装 BlackHole 2ch 并支持 48 kHz 双声道，测试进程可能需要录音权限。缺设备、重名或格式不支持时测试失败，不使用系统默认麦克风或扬声器。此选项打开当前源码构建的测试流，已安装的 Remote Voice 保持原样。
+- 每种模式各发送 500 个 20 ms 帧，首帧早于按下，尾帧晚于松开。假设备逐样本比较。独立录音流核对左声道的 480000 个样本、首尾标记与静音，输出流首次回调耗时、本地发送到收帧及收帧到录音回调的 p95、末帧到静音的时间。波形仅驻留测试内存。时序定义和实测边界见 [PLAN-054 结果](../docs/dev/PLAN-054-desktop-baseline-OUTCOME.md)。

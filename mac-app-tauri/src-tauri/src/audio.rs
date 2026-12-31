@@ -6,6 +6,8 @@ use thiserror::Error;
 
 const SAMPLE_RATE: u32 = 48_000;
 const MAX_QUEUE_SAMPLES: usize = SAMPLE_RATE as usize;
+/// Linux 的播放时钟与收帧时钟不同步，开始播放时留一帧余量。保留 Mac 现有时序。
+const STARTUP_SAMPLES: usize = if cfg!(target_os = "linux") { 960 } else { 0 };
 
 #[derive(Debug, Error, Clone)]
 pub enum AudioError {
@@ -35,9 +37,51 @@ pub trait AudioSink: Send + Sync {
 #[derive(Default)]
 struct QueueState {
     samples: VecDeque<i16>,
+    /// 首帧到达后按回调请求的样本数倒计时，短按只有一帧也不需要等待下一帧。
+    startup_remaining: usize,
+    #[cfg(test)]
+    first_callback: Option<std::time::Instant>,
+    /// 回录测试只计两次入队之间补入的静音，忽略正常的前导和尾随静音。
+    #[cfg(test)]
+    gap_samples: usize,
+    #[cfg(test)]
+    trailing_silence: usize,
     frames: u64,
     bytes: u64,
     dropped_frames: u64,
+}
+
+/// 兼容不足 20 ms 的末帧。空包和不完整的 i16 样本不能当作成功入队。
+fn validate_pcm(payload: &[u8]) -> Result<(), AudioError> {
+    if payload.is_empty() || payload.len() % 2 != 0 || payload.len() / 2 > MAX_QUEUE_SAMPLES {
+        return Err(AudioError::InvalidFrame);
+    }
+    Ok(())
+}
+
+impl QueueState {
+    /// 调用方已校验单帧。保留 0.4.1 按样本淘汰、按发生溢出的入队次数计数的语义。
+    fn enqueue(&mut self, payload: &[u8]) {
+        #[cfg(test)]
+        {
+            if self.frames != 0 {
+                self.gap_samples += self.trailing_silence;
+            }
+            self.trailing_silence = 0;
+        }
+        let overflow = (self.samples.len() + payload.len() / 2).saturating_sub(MAX_QUEUE_SAMPLES);
+        if overflow > 0 {
+            self.samples.drain(..overflow);
+            self.dropped_frames = self.dropped_frames.saturating_add(1);
+        }
+        self.samples.extend(
+            payload
+                .chunks_exact(2)
+                .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]])),
+        );
+        self.frames = self.frames.saturating_add(1);
+        self.bytes = self.bytes.saturating_add(payload.len() as u64);
+    }
 }
 
 /// cpal 输出实现。队列按单声道样本限制为约 1 秒，延迟不会无限增长。
@@ -71,6 +115,14 @@ impl CpalSink {
             })
             .ok_or_else(|| AudioError::Device(format!("未找到输出设备 {}", self.device_name)))?;
 
+        self.build_stream_on(&device, cpal::BufferSize::Default)
+    }
+
+    fn build_stream_on(
+        &self,
+        device: &cpal::Device,
+        buffer_size: cpal::BufferSize,
+    ) -> Result<Stream, AudioError> {
         let config_range = device
             .supported_output_configs()
             .map_err(|error| AudioError::Device(error.to_string()))?
@@ -95,7 +147,8 @@ impl CpalSink {
             })
             .ok_or(AudioError::UnsupportedFormat)?;
         let sample_format = config_range.sample_format();
-        let config = config_range.with_sample_rate(SAMPLE_RATE).config();
+        let mut config = config_range.with_sample_rate(SAMPLE_RATE).config();
+        config.buffer_size = buffer_size;
         let channels = config.channels as usize;
         let queue = Arc::clone(&self.queue);
         let error_slot = self.last_error.clone();
@@ -163,10 +216,11 @@ impl CpalSink {
     pub fn last_error(&self) -> Option<String> {
         self.last_error.lock().ok().and_then(|slot| slot.clone())
     }
-}
 
-impl AudioSink for CpalSink {
-    fn start(&self) -> Result<(), AudioError> {
+    fn start_with(
+        &self,
+        build: impl FnOnce() -> Result<Stream, AudioError>,
+    ) -> Result<(), AudioError> {
         let mut stream_slot = self
             .stream
             .lock()
@@ -185,20 +239,30 @@ impl AudioSink for CpalSink {
         if let Ok(mut error) = self.last_error.lock() {
             *error = None;
         }
-        let stream = match self.build_stream() {
+        let stream = match build() {
             Ok(stream) => stream,
             Err(error) => return Err(self.remember_error(error)),
         };
+        if let Ok(mut queue) = self.queue.lock() {
+            queue.startup_remaining = STARTUP_SAMPLES;
+        }
         if let Err(error) = stream.play() {
             return Err(self.remember_error(AudioError::Device(error.to_string())));
         }
         *stream_slot = Some(stream);
         Ok(())
     }
+}
+
+impl AudioSink for CpalSink {
+    fn start(&self) -> Result<(), AudioError> {
+        self.start_with(|| self.build_stream())
+    }
 
     fn stop(&self) {
         if let Ok(mut queue) = self.queue.lock() {
             queue.samples.clear();
+            queue.startup_remaining = 0;
         }
         if let Ok(mut stream) = self.stream.lock() {
             stream.take();
@@ -206,9 +270,7 @@ impl AudioSink for CpalSink {
     }
 
     fn feed(&self, payload: &[u8]) -> Result<(), AudioError> {
-        if payload.len() % 2 != 0 {
-            return Err(AudioError::InvalidFrame);
-        }
+        validate_pcm(payload)?;
         if let Some(error) = self.last_error() {
             return Err(AudioError::Device(error));
         }
@@ -224,25 +286,7 @@ impl AudioSink for CpalSink {
             .queue
             .lock()
             .map_err(|_| AudioError::Device("音频队列锁已损坏".to_string()))?;
-        let incoming: Vec<i16> = payload
-            .chunks_exact(2)
-            .map(|bytes| i16::from_le_bytes([bytes[0], bytes[1]]))
-            .collect();
-        let frame_samples = incoming.len();
-        let overflow = queue
-            .samples
-            .len()
-            .saturating_add(frame_samples)
-            .saturating_sub(MAX_QUEUE_SAMPLES);
-        for _ in 0..overflow {
-            queue.samples.pop_front();
-        }
-        if overflow > 0 {
-            queue.dropped_frames = queue.dropped_frames.saturating_add(1);
-        }
-        queue.samples.extend(incoming);
-        queue.frames = queue.frames.saturating_add(1);
-        queue.bytes = queue.bytes.saturating_add(payload.len() as u64);
+        queue.enqueue(payload);
         Ok(())
     }
 
@@ -274,9 +318,7 @@ impl AudioSink for NullSink {
     fn stop(&self) {}
 
     fn feed(&self, payload: &[u8]) -> Result<(), AudioError> {
-        if payload.len() % 2 != 0 {
-            return Err(AudioError::InvalidFrame);
-        }
+        validate_pcm(payload)?;
         let mut stats = self
             .stats
             .lock()
@@ -319,7 +361,26 @@ where
         data.fill(T::default());
         return;
     };
-    for frame in data.chunks_mut(channels.max(1)) {
+    let channels = channels.max(1);
+    let requested = data.len().div_ceil(channels);
+    let lead = queue.startup_remaining.min(requested);
+    let shortage = (requested - lead).saturating_sub(queue.samples.len());
+    #[cfg(test)]
+    {
+        queue
+            .first_callback
+            .get_or_insert_with(std::time::Instant::now);
+        queue.trailing_silence += shortage;
+    }
+    if queue.samples.is_empty() || shortage > 0 {
+        // 只有回调真正欠载才重新预留。恰好消耗完的数据可能紧接下一帧。
+        queue.startup_remaining = STARTUP_SAMPLES;
+    } else {
+        queue.startup_remaining -= lead;
+    }
+    let (silence, output) = data.split_at_mut((lead * channels).min(data.len()));
+    silence.fill(T::default());
+    for frame in output.chunks_mut(channels) {
         let sample = queue.samples.pop_front().unwrap_or(0);
         let converted = convert(sample);
         for channel in frame {
@@ -341,3 +402,9 @@ mod tests {
         assert!(matches!(sink.feed(&[1]), Err(AudioError::InvalidFrame)));
     }
 }
+
+#[cfg(test)]
+pub(crate) mod baseline;
+
+#[cfg(test)]
+pub(crate) mod loopback;

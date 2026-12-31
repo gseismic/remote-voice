@@ -367,3 +367,6 @@
 
 - **2027-01-01 06:35** | [PLAN-053-desktop-design.md](PLAN-053-desktop-design.md) → [PLAN-053-desktop-design-OUTCOME.md](PLAN-053-desktop-design-OUTCOME.md)
   摘要：完成[跨平台桌面接收端设计](../design/desktop-20270101-cross-platform.md)，覆盖 Mac 兼容、Windows 虚拟线缆、Linux 虚拟麦克风、听写边界和 14 条验收用例。记录隔离 PulseAudio 回录与晚开录音实验。仅交付文档，未改动客户端、登记或生产中继。
+
+- **2027-01-01 07:35** | [PLAN-054-desktop-baseline.md](PLAN-054-desktop-baseline.md) → [PLAN-054-desktop-baseline-OUTCOME.md](PLAN-054-desktop-baseline-OUTCOME.md)
+  摘要：建立跨平台桌面阶段 A 兼容基准，验证旧设置、授权、两种配对和音频时序。修复离桥迟到帧、配置写失败及 Linux 起播欠载。私有 PulseAudio 在实际周期 960 样本时 20 段回录全部通过，其他周期出现的 ALSA I/O 错误与实体 Mac 验收仍待跟进。
