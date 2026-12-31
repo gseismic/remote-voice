@@ -31,3 +31,10 @@ a20fb92 上传 23 个文件与 Linux 二进制（SHA-256 `83a24c2f3026373cdb3228
 - 临时测试目录使用 `ef558ee` 的 Rust 网络、配对、密码和 TLS 代码，音频接收端为 NullSink。Android 模拟器重启并冷启动 App 后，无需再次输入配对码即可经公网连接。Rust 收到 PTT 按下和释放，101 帧共 193920 字节。联测之后原仓库重新运行 36 项 Rust 测试均通过。
 - 扩展至 24 个配对样例，每个分别在 1 倍与 2 倍下截图，发现同一个码的两张截图定位或解码失败。新增 [PairingQr.kt](../../android-app/app/src/main/java/com/remotevoice/app/PairingQr.kt)，首次失败后倒转亮度平面重试一次。用编译出的 Kotlin 实现运行上述 48 张、该码另 6 个比例，54 张全部识别，核对名称、HTTPS 模式、域名与端口，以及无效 ID、旧模式和空白输入。截图验证无法替代实体相机扫码。
 - 重新构建 Android 0.2.2 (4) 调试包，lint 为 0 错误、56 警告。**最终 APK SHA-256** 为 `9a64fce69c71caed91b7197c5baff4e75bb23f774ecd7d9294070e0be6281bc8`，取代本结果前段的首轮包。再次核对签名和旧包哈希，06:20:45 在同一台 Redmi 覆盖安装成功，实机 base.apk 与最终文件逐字节哈希相同，配置文件哈希未变，首次安装时间不变。
+
+## 06:24 双端交付
+
+- [macOS 构建 53046998866](https://github.com/gseismic/remote-voice/actions/runs/53046998866) 基于 `ef558ee`，37 项原生测试通过。lipo 双架构验证、临时签名、codesign 严格校验与打包成功。[构建产物](https://github.com/gseismic/remote-voice/actions/runs/53046998866/artifacts/18363863159) 保留 7 天。已下载并核对外层哈希、内层 ZIP 完整性、Info.plist 版本 0.4.1、应用标识 com.remotevoice.mac、可执行位及 Mach-O 的 arm64 和 x86_64 切片。内层 ZIP SHA-256 为 `b72aeb5c2054739e0525ba0f6dec3dc068e88e211eeb8932ac2b697eadcfbb3c`，与构建记录一致。
+- 本机交付目录 `~/Downloads/Remote-Voice-0.4.1/` 包含 `Remote-Voice-Mac-0.4.1.zip`、`Remote-Voice-Android-0.2.2.apk` 和 `SHA256SUMS`。Mac 退出旧版，解压后将 Remote Voice.app 放入「应用程序」，再允许远程语音。二维码只给信任的手机扫描。
+- 最终 Android 包对应 `90c8982`。模拟器覆盖更新后从已保存的配对自动连回 Rust 客户端，收到按下和松开，100 帧共 192000 字节。Go vet、race、Linux Rust 36 项测试及 HTTPS 健康检查复核通过。相对线上部署提交 `0335a1f` 的 server 和 deploy 无差异，相对 `ef558ee` 的 Mac 构建输入无差异。
+- 没有安装到实体 Mac。临时签名未经 Apple 公证。实体机摄像头扫码、Mac 钥匙串授权、BlackHole 2ch 和辅助功能 Fn 联动仍需实机验收。Mac 的允许状态和手机配对分别保存在两端，公开中继对个人会话设总数及单 IP 上限，未限制只有站点所有者能建立自己的配对。

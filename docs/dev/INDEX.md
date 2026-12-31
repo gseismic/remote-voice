@@ -358,3 +358,6 @@
 
 - **2027-01-01 06:21** | [PLAN-051-pair-mac.md](PLAN-051-pair-mac.md) → [PLAN-051-pair-mac-OUTCOME.md](PLAN-051-pair-mac-OUTCOME.md)
   摘要：新站升级到 0335a1f，修复断网重连占位。Mac 二维码按整像素渲染，Android 在识别失败时重试一次，54 张样例通过。Redmi 已覆盖更新并核实配置保留。
+
+- **2027-01-01 06:24** | [PLAN-051-pair-mac.md](PLAN-051-pair-mac.md) → [PLAN-051-pair-mac-OUTCOME.md](PLAN-051-pair-mac-OUTCOME.md)
+  摘要：Mac 0.4.1 双架构包已完成原生测试、临时签名与下载校验。最终 APK 覆盖升级后自动重连公网并向 Rust 端传入 100 帧音频。记录交付目录和实机待验收项。

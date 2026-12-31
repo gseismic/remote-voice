@@ -1,6 +1,6 @@
 # 交接文档 (HANDOFF)
 
-更新时间：2027-01-01 06:21 (UTC+8)
+更新时间：2027-01-01 06:24 (UTC+8)
 
 ## 项目背景（零上下文可读）
 
@@ -20,8 +20,8 @@ Linux 服务器中继，写入 Mac 的 BlackHole 虚拟声卡**，使任意 Mac 
 | 目录 | 运行端 | 内容 | 状态 |
 |---|---|---|---|
 | `server/` | 公网 Linux | Go 中继（module `remote-voice/server`，零依赖）+ `cmd/fakephone` 调试工具 + `internal/discovery` 局域网发现应答 | ✅ go test -race 全绿；**已部署 voice-lz.github.ren**（见下） |
-| `mac-app-tauri/` | macOS | Rust/Tauri GUI（Tokio/rustls + cpal + Keychain），**唯一受支持 Mac 客户端**，pnpm 构建 | ✅ Rust 测试/clippy/前端/Linux bundle 通过；macOS 真机待验收；中继活跃期间阻止系统空闲休眠（PLAN-048） |
-| `android-app/` | Android | Kotlin 采音（PTT、多设备单激活、局域网扫描、本地/远程双地址） | ✅ assembleDebug 通过；真机验收进行中（见联测记录） |
+| `mac-app-tauri/` | macOS | Rust/Tauri GUI（Tokio/rustls + cpal + Keychain），**唯一受支持 Mac 客户端**，pnpm 构建 | ✅ 0.4.1 macOS 通用包已构建，37 项原生测试通过，真机待验收；中继活跃期间阻止系统空闲休眠（PLAN-048） |
+| `android-app/` | Android | Kotlin 采音（PTT、多设备单激活、局域网扫描、本地/远程双地址） | ✅ 0.2.2 (4) 已保留数据覆盖安装在 Redmi 上 |
 | `backup/mac-app/` | （已归档） | 早期 Python 客户端（GUI+CLI），PLAN-013 归档，仅参考实现 | 📦 协议变更不再同步 |
 
 ## 当前状态（截至 2027-01-01）
