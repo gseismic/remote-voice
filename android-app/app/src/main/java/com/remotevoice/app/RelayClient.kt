@@ -23,7 +23,7 @@ import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
 
-internal const val MAC_START_HINT = "请在 Mac 上打开 Remote Voice，并确认已连接中继。"
+internal const val DESKTOP_START_HINT = "请在电脑上打开 Remote Voice，确认已连接中继。"
 
 /**
  * 中继线路协议客户端（v4 服务器密码认证）。
@@ -31,8 +31,8 @@ internal const val MAC_START_HINT = "请在 Mac 上打开 Remote Voice，并确�
  * 帧格式: [1B type][4B length BigEndian][payload]
  * 类型: AUTH=0x01 AUTH_OK=0x02 AUTH_ERR=0x03 AUDIO=0x04 PING=0x05 PONG=0x06 PEER_STATE=0x07
  *
- * 手机携带服务器密码的 SHA-256 十六进制值，建桥时 AUTH_OK 附目标 Mac 设备名。
- * 启用自动重连时，等待目标 Mac 上线或结束占用后重新建桥。
+ * 手机携带服务器密码的 SHA-256 十六进制值，建桥时 AUTH_OK 附目标电脑设备名。
+ * 启用自动重连时，等待目标电脑上线或结束占用后重新建桥。
  *
  * TLS 策略（PLAN-025）：AUTO 先标准 CA+主机名验证，仅证书验证失败回落 TOFU
  * （服务器换真证书自动升级）；STRICT 只标准验证；TOFU 只 TOFU。
@@ -45,7 +45,7 @@ class RelayClient(
     private val trustPrefs: SharedPreferences,
     private val listener: Listener,
     private val mode: ConfigParser.TlsMode = ConfigParser.TlsMode.AUTO,
-    /** v4：目标 Mac 的 device_id；空=登录会话（仅 LIST/状态，不建桥）。 */
+    /** v4：目标电脑的 device_id；空=登录会话（仅 LIST/状态，不建桥）。 */
     private val target: String = "",
     /** 断线自动重连开关（false 时网络错误即停，等用户手动重试）。 */
     private val autoReconnect: Boolean = true,
@@ -92,7 +92,7 @@ class RelayClient(
     private val listIntervalMs = 5_000L   // 登录会话的目录查询同时用于保活
     private val readTimeoutMs = 40_000     // 超时判定半开连接
     private val backoffMaxMs = 30_000L     // 重连退避封顶
-    private val macBackoffMaxMs = 5_000L  // 等待目标 Mac 时保持较短的恢复时间
+    private val macBackoffMaxMs = 5_000L  // 等待目标电脑时保持较短的恢复时间
 
     private var waitingForMac: State? = null    // 仅网络线程访问
 
@@ -280,7 +280,7 @@ class RelayClient(
         input.readFully(payload)
         when (type) {
             frameAuthOk -> {
-                // v3：AUTH_OK 携带 Mac 设备名（自动命名数据源）
+                // v3：AUTH_OK 携带电脑名称（自动命名数据源）
                 peerName = try {
                     JSONObject(String(payload, Charsets.UTF_8)).optString("mac", "")
                 } catch (_: Exception) {
@@ -499,7 +499,7 @@ class RelayClient(
 
     private class TargetUnavailableException(val state: State, val detail: String) : IOException(detail)
 
-    private fun targetOffline() = TargetUnavailableException(State.WAIT_PEER, "等待 Mac 上线…")
+    private fun targetOffline() = TargetUnavailableException(State.WAIT_PEER, "等待电脑上线…")
 
     private fun handlePeerState(payload: ByteArray) {
         if (target.isEmpty() || payload.isEmpty()) return
@@ -511,7 +511,7 @@ class RelayClient(
                 listener.onState(State.READY, if (peerName.isBlank()) "已就绪" else "已就绪 · $peerName")
             }
             peerOfflineByte -> {
-                // 中继已解除旧桥接。Mac 再上线时，需要用新连接认证并建桥。
+                // 中继已解除旧桥接。电脑再上线时，需要用新连接认证并建桥。
                 throw targetOffline()
             }
         }
@@ -534,10 +534,10 @@ class RelayClient(
 
     /** AUTH_ERR 原因码 → 人性化文案（v4）。 */
     private fun reasonText(reason: String): String = when (reason) {
-        "invalid-secret" -> if (pairs.isNotEmpty()) "配对已失效，请重新扫描 Mac 上的二维码"
+        "invalid-secret" -> if (pairs.isNotEmpty()) "配对已失效，请重新扫描电脑上的二维码"
             else "服务器密码错误（也可能服务器尚未设置密码）"
-        "invalid-target" -> "目标 Mac 离线。$MAC_START_HINT"
-        "peer-busy" -> "目标 Mac 正在其他会话中，稍后再试"
+        "invalid-target" -> "目标电脑离线。$DESKTOP_START_HINT"
+        "peer-busy" -> "目标电脑正在其他会话中，稍后再试"
         "rate-limited" -> "尝试过于频繁，已被临时锁定（1 分钟后再试）"
         else -> "认证被拒（$reason）"
     }

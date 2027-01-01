@@ -2,7 +2,6 @@ package com.remotevoice.app
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Bundle
 import android.widget.Button
@@ -13,7 +12,7 @@ import android.widget.Toast
 /**
  * 设置页（协议 v4）：SERVER 服务器地址 + 服务器密码（ServerStore 单一事实源）、
  * ADVANCED 回声消除/清除服务器信任。
- * Mac 列表来自服务器目录（主界面渲染），本页不再管理设备条目。
+ * 电脑列表来自服务器目录（主界面渲染），本页不再管理设备条目。
  */
 class SettingsActivity : Activity() {
 
@@ -98,17 +97,8 @@ class SettingsActivity : Activity() {
         if (!prefs.getBoolean(AudioStreamService.KEY_USER_STOPPED, false)) {
             AudioStreamService.prepareRetry()
         }
-        restartRunningService()
+        AudioStreamService.instance?.reloadAfterSave()
         if (showToast) Toast.makeText(this, R.string.toast_saved, Toast.LENGTH_SHORT).show()
-    }
-
-    private fun restartRunningService() {
-        if (AudioStreamService.instance != null) {
-            startService(
-                Intent(this, AudioStreamService::class.java)
-                    .setAction(AudioStreamService.ACTION_RESTART)
-            )
-        }
     }
 
     private companion object {

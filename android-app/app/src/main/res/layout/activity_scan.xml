@@ -12,7 +12,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:padding="14dp"
-        android:text="对准 Mac 端「二维码」弹层，识别后自动添加并连接"
+        android:text="对准电脑上的配对二维码，识别后自动添加并连接"
         android:textColor="@color/rv_tx2"
         android:textSize="12sp" />
 
@@ -61,7 +61,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:background="@drawable/bg_field"
-                android:hint="粘贴 Mac 的配对码"
+                android:hint="粘贴电脑的配对码"
                 android:inputType="textUri"
                 android:maxLines="1"
                 android:padding="10dp"

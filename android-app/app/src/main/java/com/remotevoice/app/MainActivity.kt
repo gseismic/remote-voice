@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.text.TextUtils
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
@@ -20,10 +21,10 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * 主界面（协议 v4 服务器密码 + Mac 目录）：
+ * 主界面（协议 v4 服务器密码 + 电脑目录）：
  * - 状态胶囊 = 服务器连通开关（登录会话）：点按连接/停止/重试；
- * - Mac 列表（服务器 LIST 目录，离线也可见）：在线可点「连接」，已连接高亮，长按断开；
- * - 中央控制区显示当前控制目标的波形/计时；左右滑动在已连接的 Mac 间切换；
+ * - 电脑列表（服务器 LIST 目录，离线也可见）：在线可点「连接」，已连接高亮，长按断开；
+ * - 中央控制区显示当前控制目标的波形/计时；左右滑动在已连接的电脑间切换；
  * - PTT 底部大按钮按住说话（只发给当前控制目标）。
  */
 class MainActivity : Activity() {
@@ -50,6 +51,9 @@ class MainActivity : Activity() {
     private val pollHandler = Handler(Looper.getMainLooper())
     private var permissionRequestInFlight = false
     private var lastMacsRevision = -1L
+    // 滑动顺序取自实际显示的列表，不能跟随各台电脑成功建桥的先后顺序。
+    private var displayedServerId = ""
+    private var displayedConnected = emptyList<String>()
     private lateinit var gestureDetector: GestureDetector
 
     private val pollTask = object : Runnable {
@@ -101,8 +105,15 @@ class MainActivity : Activity() {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
 
-        // 左右滑动切换已连接的 Mac（零依赖：GestureDetector fling）
+        // 左右滑动切换已连接的电脑（零依赖：GestureDetector fling）
         gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            private var swipeRevision = -1L
+
+            override fun onDown(e: MotionEvent): Boolean {
+                swipeRevision = lastMacsRevision
+                return true
+            }
+
             override fun onFling(
                 e1: MotionEvent?,
                 e2: MotionEvent,
@@ -113,8 +124,13 @@ class MainActivity : Activity() {
                 val dx = e2.x - e1.x
                 if (kotlin.math.abs(dx) < 80 || kotlin.math.abs(velocityX) < 600) return false
                 if (kotlin.math.abs(velocityY) > kotlin.math.abs(velocityX)) return false
-                val connected = AudioStreamService.Status.connectedMacs
-                val current = AudioStreamService.Status.activeMacId
+                val status = AudioStreamService.Status
+                if (swipeRevision != status.macsRevision || swipeRevision != lastMacsRevision) {
+                    refreshSelection()
+                    return true
+                }
+                val connected = displayedConnected
+                val current = status.activeMacId
                 val index = connected.indexOf(current)
                 if (connected.isEmpty() || (connected.size == 1 && index >= 0)) return false
                 val next = when {
@@ -122,8 +138,7 @@ class MainActivity : Activity() {
                     dx < 0 -> connected[(index + 1) % connected.size]
                     else -> connected[(index - 1 + connected.size) % connected.size]
                 }
-                setActiveMac(next)
-                Toast.makeText(this@MainActivity, "已切换到 ${macName(next)}", Toast.LENGTH_SHORT).show()
+                selectDesktop(displayedServerId, next)
                 return true
             }
         })
@@ -153,12 +168,14 @@ class MainActivity : Activity() {
                         }
                     } else {
                         svc.setTalking(true)
+                        render()
                     }
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     pttBtn.isPressed = false
                     AudioStreamService.instance?.setTalking(false)
+                    render()
                     true
                 }
                 else -> false
@@ -176,22 +193,14 @@ class MainActivity : Activity() {
     private fun hasRelayPassword(store: ServerStore = ServerStore(this)): Boolean =
         store.active()?.configured == true
 
-    private fun macName(deviceId: String): String =
-        ServerStore(this).macCache().firstOrNull { it.deviceId == deviceId }?.name
-            ?.ifBlank { deviceId.take(10) } ?: deviceId.take(10)
-
     private fun render() {
         val st = AudioStreamService.Status
         val store = ServerStore(this)
         val macs = store.macCache()
         val unpaired = AudioStreamService.instance == null && !hasRelayPassword(store)
-        if (st.macsRevision != lastMacsRevision) {
-            lastMacsRevision = st.macsRevision
-            renderMacs()
-        }
-        val name = st.peerName.ifBlank {
-            macName(st.activeMacId)
-        }
+        if (st.macsRevision != lastMacsRevision || store.activeId() != displayedServerId) renderMacs()
+        val name = macs.desktopNames(st.activeMacId, st.peerName)[st.activeMacId]
+        val target = if (st.activeMacId.isEmpty()) serverDisplay() else name
         val waitingForMac = st.state == StatusState.WAIT_PEER && st.activeMacId.isNotEmpty()
         val waitingForBusyMac = st.state == StatusState.WAIT_BUSY
         val autoReconnect = autoReconnectEnabled()
@@ -205,23 +214,23 @@ class MainActivity : Activity() {
         val noMacOnline = st.serverOnline && st.macDirectoryLoaded && st.activeMacId.isEmpty() &&
             macs.none { it.online }
 
-        // 状态胶囊：服务器连通标记（登录会话）为主行，副行显示当前 Mac 状态
+        // 状态胶囊：服务器连通标记（登录会话）为主行，副行显示当前电脑状态
         val (main, sub, color) = when {
             unpaired -> Triple(getString(R.string.status_unpaired), serverDisplay(), COLOR_GRAY)
             certPending -> Triple("服务器证书已更换 · 请确认", serverDisplay(), COLOR_RED)
             st.state == StatusState.ERROR ->
-                Triple("连接失败 · 点按重试", serverDisplay(), COLOR_RED)
-            disconnected -> Triple("连接已断开 · 点按重试", serverDisplay(), COLOR_AMBER)
+                Triple("连接失败 · 点按重试", target, COLOR_RED)
+            disconnected -> Triple("连接已断开 · 点按重试", target, COLOR_AMBER)
             waitingForBusyMac -> Triple(
-                if (autoReconnect) "等待 Mac 空闲 · 自动重连" else "等待 Mac 空闲 · 点按重试",
-                serverDisplay(), COLOR_AMBER,
+                if (autoReconnect) "等待电脑空闲 · 自动重连" else "等待电脑空闲 · 点按重试",
+                name, COLOR_AMBER,
             )
             waitingForMac -> Triple(
-                if (autoReconnect) "等待 Mac 上线 · 自动重连" else "等待 Mac 上线 · 点按重试",
-                serverDisplay(), COLOR_AMBER,
+                if (autoReconnect) "等待电脑上线 · 自动重连" else "等待电脑上线 · 点按重试",
+                name, COLOR_AMBER,
             )
             st.state == StatusState.STREAMING -> {
-                val title = if (st.talking) "按住传输 · $name" else "已就绪 · $name"
+                val title = if (st.talking) "正在传输 · $name" else "已就绪 · $name"
                 val subtitle = when {
                     st.serverNeedsRetry -> "目录连接已断开 · 点按重试"
                     st.talking -> "服务器：${serverDisplay()}"
@@ -229,12 +238,14 @@ class MainActivity : Activity() {
                 }
                 Triple(title, subtitle, COLOR_GREEN)
             }
-            noMacOnline -> Triple("没有 Mac 在线", serverDisplay(), COLOR_AMBER)
+            st.state == StatusState.CONNECTING && st.activeMacId.isNotEmpty() ->
+                Triple("正在连接 · $name", serverDisplay(), COLOR_BLUE)
+            noMacOnline -> Triple("没有电脑在线", serverDisplay(), COLOR_AMBER)
             st.serverOnline -> when (st.state) {
                 StatusState.WAIT_PEER ->
-                    Triple("已连服务器 · 未选 Mac", "在下方列表点一台 Mac 连接", COLOR_AMBER)
+                    Triple("已连服务器 · 未选电脑", "在下方列表点一台电脑连接", COLOR_AMBER)
                 else ->
-                    Triple("服务器正常", "连接 Mac：${serverDisplay()}", COLOR_GREEN)
+                    Triple("服务器正常", serverDisplay(), COLOR_GREEN)
             }
             AudioStreamService.instance != null ->
                 Triple("连接服务器…", serverDisplay(), COLOR_BLUE)
@@ -252,8 +263,8 @@ class MainActivity : Activity() {
         bigState.visibility = if (showBig) View.VISIBLE else View.GONE
         if (showBig) {
             if (unpaired) {
-                bigT1.text = "扫码连接 Mac"
-                bigT2.text = "在 Mac 上点「允许远程语音」，再扫码"
+                bigT1.text = "扫码连接电脑"
+                bigT2.text = "在电脑上点「允许远程语音」，再扫码"
             } else if (disconnected) {
                 bigT1.setText(R.string.big_disconnected_t1)
                 bigT2.setText(R.string.big_disconnected_t2)
@@ -261,14 +272,14 @@ class MainActivity : Activity() {
                 bigT1.setText(R.string.big_idle_t1)
                 bigT2.setText(R.string.big_idle_t2)
             } else if (waitingForBusyMac) {
-                bigT1.text = "等待 $name 空闲"
+                bigT1.text = "等待空闲 · $name"
                 bigT2.text = if (autoReconnect) "原会话结束后会自动连接" else "原会话结束后点按状态栏重试"
             } else if (waitingForMac || noMacOnline) {
-                bigT1.text = getString(R.string.big_wait_t1)
-                bigT2.text = MAC_START_HINT
+                bigT1.text = if (waitingForMac) "等待上线 · $name" else "没有电脑在线"
+                bigT2.text = DESKTOP_START_HINT
             } else {
-                bigT1.text = if (macs.isEmpty()) "扫码连接 Mac" else "选择一台 Mac"
-                bigT2.text = if (macs.isEmpty()) "点「扫码配对」" else "点一台 Mac 连接，或扫描配对码"
+                bigT1.text = if (macs.isEmpty()) "扫码连接电脑" else "选择一台电脑"
+                bigT2.text = if (macs.isEmpty()) "点「扫码配对」" else "点一台电脑连接，或扫描配对码"
             }
         }
         spin.visibility = if (!live && !showBig && !showError && AudioStreamService.instance != null) {
@@ -281,17 +292,23 @@ class MainActivity : Activity() {
         btnRetry.visibility = if (certPending) View.GONE else View.VISIBLE
 
         liveBox.visibility = if (live) View.VISIBLE else View.GONE
-        wave.setActive(live)
+        wave.setActive(live && st.talking)
         if (live) {
             val sec = if (st.startedAt > 0) {
                 ((SystemClock.elapsedRealtime() - st.startedAt) / 1000).toInt()
             } else 0
             textTimer.text = "%02d:%02d".format(sec / 60, sec % 60)
-            textFrames.text = "已发送 ${st.framesSent} 帧 · 48kHz"
+            textFrames.text = getString(R.string.frame_total, st.framesSent)
         }
     }
 
-    // ---- Mac 列表（服务器目录） ----
+    // ---- 电脑列表（服务器目录） ----
+
+    private fun refreshSelection() {
+        renderMacs()
+        render()
+        Toast.makeText(this, "电脑列表已更新，请重新选择", Toast.LENGTH_SHORT).show()
+    }
 
     private fun renderMacs() {
         macsRow.removeAllViews()
@@ -299,6 +316,12 @@ class MainActivity : Activity() {
         val macs = if (hasRelayPassword(store)) store.macCache() else emptyList()
         val st = AudioStreamService.Status
         val states = st.bridgeStates
+        val serverId = store.activeId()
+        val names = macs.desktopNames(st.activeMacId, st.peerName)
+        val revision = st.macsRevision
+        lastMacsRevision = revision
+        displayedServerId = serverId
+        displayedConnected = macs.map { it.deviceId }.filter { states[it] == StatusState.STREAMING }
         for (m in macs) {
             val isConnected = states[m.deviceId] == StatusState.STREAMING
             val isActive = isConnected && m.deviceId == st.activeMacId
@@ -306,14 +329,27 @@ class MainActivity : Activity() {
             val online = st.macDirectoryLoaded && m.online
             val marker = when {
                 isActive -> "◉ "
-                isConnected -> "● "
+                isConnected -> "● 切换 · "
                 busy -> "⧖ "
                 online -> "○ "
                 else -> "· "
             }
             val chip = TextView(this).apply {
-                text = marker + m.name.ifBlank { m.deviceId.take(10) } +
-                    (if (isConnected && !isActive) "（点按切换）" else "")
+                text = marker + names[m.deviceId]
+                isSingleLine = true
+                ellipsize = TextUtils.TruncateAt.MIDDLE
+                maxWidth = (resources.displayMetrics.widthPixels * 0.8f).toInt()
+                setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_computer, 0, 0, 0)
+                compoundDrawablePadding = (4 * resources.displayMetrics.density).toInt()
+                val description = when {
+                    isActive -> "当前电脑，长按断开"
+                    isConnected -> "已连接，点按切换，长按断开"
+                    busy -> "占用中"
+                    !st.macDirectoryLoaded -> "点按连接"
+                    online -> "在线，点按连接"
+                    else -> "离线"
+                }
+                contentDescription = "${names[m.deviceId]}，$description"
                 textSize = 12.5f
                 setTextColor(
                     when {
@@ -338,20 +374,23 @@ class MainActivity : Activity() {
                 ).apply { marginEnd = 16 }
             }
             chip.setOnClickListener {
-                // 点击可能早于下一次界面轮询，重新读取当前桥接和目录，不能沿用旧会话的占用标记。
-                val current = store.macCache().firstOrNull { it.deviceId == m.deviceId }
+                // 轮询前桥接可能已变化。旧按钮不能把按住操作交给已变化的目录。
                 when {
-                    st.bridgeStates[m.deviceId] == StatusState.STREAMING -> setActiveMac(m.deviceId)
-                    current == null -> renderMacs()
-                    !st.macDirectoryLoaded -> connectMac(m.deviceId)
-                    current.busy -> Toast.makeText(this, "该 Mac 正被其他会话使用", Toast.LENGTH_SHORT).show()
-                    current.online -> connectMac(m.deviceId)
-                    else -> Toast.makeText(this, MAC_START_HINT, Toast.LENGTH_LONG).show()
+                    store.activeId() != serverId || revision != st.macsRevision -> refreshSelection()
+                    isConnected || !st.macDirectoryLoaded -> selectDesktop(serverId, m.deviceId)
+                    busy -> Toast.makeText(this, "${names[m.deviceId]} 正被其他会话使用", Toast.LENGTH_SHORT).show()
+                    online -> selectDesktop(serverId, m.deviceId)
+                    else -> Toast.makeText(this, DESKTOP_START_HINT, Toast.LENGTH_LONG).show()
                 }
             }
             if (states.containsKey(m.deviceId)) {
                 chip.setOnLongClickListener {
-                    disconnectMac(m.deviceId)
+                    if (store.activeId() != serverId || revision != st.macsRevision) {
+                        refreshSelection()
+                    } else {
+                        AudioStreamService.instance?.disconnectDesktop(serverId, m.deviceId)
+                        render()
+                    }
                     true
                 }
             }
@@ -374,36 +413,33 @@ class MainActivity : Activity() {
 
     // ---- 连接动作 ----
 
-    private fun connectMac(deviceId: String) {
-        setActiveMac(deviceId)
-        Toast.makeText(this, "连接 ${macName(deviceId)}…", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun setActiveMac(deviceId: String) {
-        prefs.edit().putBoolean(AudioStreamService.KEY_USER_STOPPED, false).apply()
-        if (AudioStreamService.instance == null) {
-            val store = ServerStore(this)
+    /** 点选和滑动共用同一条路径。服务确认选择后再显示切换结果。 */
+    private fun selectDesktop(serverId: String, deviceId: String) {
+        val store = ServerStore(this)
+        if (store.activeId() != serverId) return
+        val service = AudioStreamService.instance
+        if (service == null) {
             if (!hasRelayPassword(store)) {
                 openPairingScanner()
                 return
             }
-            store.selectMac(deviceId)
+            store.selectMac(deviceId, serverId)
+            prefs.edit().putBoolean(AudioStreamService.KEY_USER_STOPPED, false).apply()
             maybeAutoStart(force = true)
+        } else if (!service.selectDesktop(serverId, deviceId)) {
+            render()
             return
         }
-        startService(
-            Intent(this, AudioStreamService::class.java)
-                .setAction(AudioStreamService.ACTION_SET_ACTIVE)
-                .putExtra(AudioStreamService.EXTRA_DEVICE_ID, deviceId)
-        )
-    }
-
-    private fun disconnectMac(deviceId: String) {
-        startService(
-            Intent(this, AudioStreamService::class.java)
-                .setAction(AudioStreamService.ACTION_DISCONNECT_MAC)
-                .putExtra(AudioStreamService.EXTRA_DEVICE_ID, deviceId)
-        )
+        val st = AudioStreamService.Status
+        val name = store.macCache(serverId).desktopNames(st.activeMacId, st.peerName)[deviceId]
+        val message = when (st.bridgeStates[deviceId]) {
+            StatusState.STREAMING -> "已切换到 $name"
+            StatusState.WAIT_PEER -> "等待上线 · $name"
+            StatusState.WAIT_BUSY -> "等待空闲 · $name"
+            else -> "正在连接 · $name"
+        }
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        render()
     }
 
     private fun toggleService() {
@@ -441,15 +477,6 @@ class MainActivity : Activity() {
     private fun autoReconnectEnabled(): Boolean =
         prefs.getBoolean(AudioStreamService.KEY_AUTO_RECONNECT, true)
 
-    private fun restartService() {
-        prefs.edit().putBoolean(AudioStreamService.KEY_USER_STOPPED, false).apply()
-        AudioStreamService.prepareRetry()
-        startService(
-            Intent(this, AudioStreamService::class.java)
-                .setAction(AudioStreamService.ACTION_RESTART)
-        )
-    }
-
     // ---- 添加服务器（手动 / 扫码） ----
 
     private fun showAddServerDialog() {
@@ -459,7 +486,7 @@ class MainActivity : Activity() {
             setSingleLine(true)
         }
         val password = EditText(this).apply {
-            hint = "服务器密码（Mac 端「显示密码」可得）"
+            hint = "服务器密码（仅共享目录需要）"
             setSingleLine(true)
         }
         val box = LinearLayout(this).apply {
@@ -508,28 +535,25 @@ class MainActivity : Activity() {
         val store = ServerStore(this)
         if (pairing.personal) {
             if (!store.pair(pairing)) {
-                Toast.makeText(this, "一个中继最多配对 32 台 Mac", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "一个中继最多配对 32 台电脑", Toast.LENGTH_LONG).show()
                 return
             }
         } else {
-            store.add(pairing.server, pairing.secret, pairing.deviceId.orEmpty())
+            store.add(pairing.server, pairing.secret, pairing.deviceId.orEmpty(), pairing.name)
         }
-        prefs.edit().putBoolean(AudioStreamService.KEY_USER_STOPPED, false).apply()
-        val target = if (pairing.deviceId != null && pairing.name.isNotBlank()) pairing.name
-            else ConfigParser.format(pairing.server)
+        val target = pairing.deviceId?.let { store.macCache().desktopNames()[it] }
+            ?: ConfigParser.format(pairing.server)
         Toast.makeText(this, "正在连接 $target", Toast.LENGTH_SHORT).show()
         onServerChanged()
     }
 
     /** 服务器变化后重启连接（目录与桥接都建立在当前服务器上）。 */
     private fun onServerChanged() {
+        prefs.edit().putBoolean(AudioStreamService.KEY_USER_STOPPED, false).apply()
+        AudioStreamService.prepareRetry()
+        AudioStreamService.instance?.reloadAfterSave() ?: maybeAutoStart(force = true)
         renderMacs()
         render()
-        if (AudioStreamService.instance != null) {
-            restartService()
-        } else {
-            maybeAutoStart(force = true)
-        }
     }
 
     @Deprecated("Deprecated in Java")
@@ -557,6 +581,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         pollHandler.removeCallbacks(pollTask)
+        pttBtn.isPressed = false
         // PTT 兜底复位：息屏/来电/切走时 ACTION_UP 可能不送达，防止 pttHeld
         // 永久卡 true 导致持续推流（设计 §3.2 根因 B）
         AudioStreamService.instance?.setTalking(false)

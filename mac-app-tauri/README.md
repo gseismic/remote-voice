@@ -100,6 +100,10 @@ scripts/test-desktop-baseline.sh --blackhole   # macOS 唯一的 BlackHole 2ch�
 
 在空闲 Mac 上可从 `mac-app-tauri/src-tauri` 执行 `cargo test --locked --lib audio::desktop::blackhole_worker_silent_start_stop -- --exact --ignored`。该项通过正式工作线程连续打开和停止两次，只写静音。上面的合成回录基准单独验证波形。
 
+### 多台电脑配对
+
+开发版「二维码」窗口会显示本机设备编号的末尾，和手机当前站点中同名电脑的尾号从右向左核对。编号来自该配对码的设备 ID。重置配对可能更改编号，个人配对与共享目录也可能使用不同编号。二维码含凭据，请勿分享。操作和各平台的输入设备见[手机配对与切换](../android-app/README.md#配对与切换)。
+
 ### Linux 与 Windows 开发版音频
 
 - Linux 编译需要 `libpulse-dev`、`pkg-config` 和 C 编译器。请在普通用户的本机音频会话中选择 Remote Voice Mic，点击「创建并自动启用」。会议软件选 Remote Voice Mic。关闭远程语音只停流。「移除麦克风」撤销本地授权，退出时也会回收本次创建的设备。若服务创建新设备时会改选默认输入，请先在系统中明确选择原有默认设备。PipeWire 兼容服务须单独验收。

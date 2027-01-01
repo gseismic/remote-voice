@@ -314,7 +314,7 @@ class ScanActivity : Activity() {
         if (isFinishing) return
         val payload = raw.trim()
         if (ConfigParser.parsePairing(payload) == null) {
-            Toast.makeText(this, "配对码无效，请扫描 Mac 上的配对二维码", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "配对码无效，请扫描电脑上的配对二维码", Toast.LENGTH_LONG).show()
             return
         }
         setResult(RESULT_OK, Intent().putExtra(EXTRA_PAYLOAD, payload))

@@ -442,11 +442,11 @@ function pairingServerPart() {
   return s;
 }
 
-/** 从配对载荷中解码 s=（密码原文）与 n=（设备名）。 */
+/** 仅在配对弹窗中从 d 取设备尾号，不能把密码或整段载荷当作编号。 */
 function parsePairingPayload(payload) {
   const query = payload.split("?")[1] || "";
   const params = new URLSearchParams(query.replace(/\+/g, "%20"));
-  return { password: params.get("s") || "", name: params.get("n") || "" };
+  return { password: params.get("s") || "", deviceId: params.get("d") || "" };
 }
 
 async function fetchPairingPayload() {
@@ -496,9 +496,11 @@ async function showPairingQr() {
     return;
   }
   if (state.personal && !state.remote_allowed) return;
-  setText($("qr-hint"), state.personal
-    ? "用 Android 的「扫码配对」扫描一次。持码者可向本机传音，请勿分享截图。"
-    : "在手机端点「扫码配对」对准本二维码，内含服务器地址与密码");
+  const { deviceId } = parsePairingPayload(payload);
+  const hint = state.personal
+    ? "用手机「扫码配对」。持码者可向本机传音，请勿分享截图。"
+    : "用手机「扫码配对」。二维码含服务器地址与密码，请勿分享截图。";
+  setText($("qr-hint"), deviceId ? `本机编号末尾 ${deviceId.slice(-12)}。${hint}` : hint);
   const svg = renderPairingQr(payload);
   if (!svg) {
     showToast("二维码生成失败", "error");
@@ -513,6 +515,7 @@ function closePairingQr() {
   pairingGeneration += 1;
   $("qr-overlay").hidden = true;
   $("qr-box").innerHTML = "";
+  setText($("qr-hint"), "");
   setText($("qr-secret"), "");
   if (!passwordRevealed) cachedPassword = "";
 }

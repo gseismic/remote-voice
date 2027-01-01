@@ -385,3 +385,6 @@
 
 - **2027-01-01 08:37** | [PLAN-059-native-storage-build.md](PLAN-059-native-storage-build.md) → [PLAN-059-native-storage-build-OUTCOME.md](PLAN-059-native-storage-build-OUTCOME.md)
   接入 Linux Secret Service、Windows 本机凭据、托盘与防休眠，提供 Debian 和 NSIS 构建入口。Linux amd64 调试包已生成，Windows 尚待原生构建。
+
+- **2027-01-01 08:54** | [PLAN-060-mixed-desktops.md](PLAN-060-mixed-desktops.md) → [PLAN-060-mixed-desktops-OUTCOME.md](PLAN-060-mixed-desktops-OUTCOME.md)
+  阶段 E 实施 Android 同名电脑区分、可见顺序切换、旧会话隔离和桌面编号核对。构建 Android 0.2.3 (5) 与 Linux 0.4.1 调试包，Windows 原生构建、三机实录和持续运行仍待验收。

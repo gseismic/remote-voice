@@ -30,7 +30,7 @@ enum class StatusState {
 
 /**
  * 前台采音服务（协议 v4）：持有 1 条登录连接（服务器状态 + LIST 轮询目录）
- * 与 N 条桥接连接（每台 Mac 一条，v4 target 寻址）。
+ * 与 N 条桥接连接（每台电脑一条，v4 target 寻址）。
  * 采音循环单实例：音频/TALK 帧只发给「当前控制目标」[activeDeviceId] 的桥；
  * 切换目标时旧桥发 TALK-off、新桥同步当前 PTT 状态（Mac 端 Fn 不悬空）。
  * 前台服务(microphone 类型)保证后台采音不被系统杀死（设计文档 §6.3）。
@@ -41,7 +41,7 @@ class AudioStreamService : Service() {
         val client: RelayClient,
         val thread: Thread,
         var state: StatusState = StatusState.CONNECTING,
-        var text: String = "连接 Mac…",
+        var text: String = "连接电脑…",
         var peerName: String = "",
     )
 
@@ -52,7 +52,7 @@ class AudioStreamService : Service() {
     private var loginClient: RelayClient? = null
     private var loginThread: Thread? = null
 
-    /** 已建桥的 Mac：deviceId → 连接。主线程（mainHandler 队列）内变更。 */
+    /** 已建桥的电脑：deviceId → 连接。主线程（mainHandler 队列）内变更。 */
     private val bridges = LinkedHashMap<String, Bridge>()
 
     /** 当前控制目标：音频/TALK 只发给它；空=未选。 */
@@ -93,7 +93,7 @@ class AudioStreamService : Service() {
         @Volatile var serverNeedsRetry: Boolean = false
         @Volatile var serverText: String = "未启动"
 
-        /** 当前登录会话收到 LIST 后才可根据目录判断 Mac 是否在线。 */
+        /** 当前登录会话收到 LIST 后才可根据目录判断电脑是否在线。 */
         @Volatile var macDirectoryLoaded: Boolean = false
             set(value) {
                 if (field != value) macsRevision++
@@ -103,12 +103,12 @@ class AudioStreamService : Service() {
         /** 当前控制目标的 device_id（主界面页指示器）。 */
         @Volatile var activeMacId: String = ""
 
-        /** 每台已选择 Mac 的状态。滑动只切换已就绪的桥接。 */
+        /** 每台已选择电脑的状态。滑动只切换已就绪的桥接。 */
         @Volatile var bridgeStates: Map<String, StatusState> = emptyMap()
         val connectedMacs: List<String>
             get() = bridgeStates.filterValues { it == StatusState.STREAMING }.keys.toList()
 
-        /** Mac 条目或桥接状态变化时递增，主界面据此更新列表。 */
+        /** 电脑条目或桥接状态变化时递增，主界面据此更新列表。 */
         @Volatile var macsRevision: Long = 0
     }
 
@@ -133,16 +133,6 @@ class AudioStreamService : Service() {
                 startStreaming(startId)
             }
             ACTION_RETRY -> retryConnections()
-            ACTION_SET_ACTIVE -> {
-                val deviceId = intent.getStringExtra(EXTRA_DEVICE_ID).orEmpty()
-                if (deviceId.isNotEmpty()) connectBridge(deviceId)
-            }
-            ACTION_DISCONNECT_MAC -> {
-                val deviceId = intent.getStringExtra(EXTRA_DEVICE_ID).orEmpty()
-                if (deviceId.isNotEmpty()) {
-                    disconnectMac(deviceId)
-                }
-            }
             else -> startStreaming()
         }
         return START_STICKY
@@ -161,6 +151,21 @@ class AudioStreamService : Service() {
     }
 
     // ---- 生命周期 ----
+
+    /**
+     * 扫码或保存设置后从主线程调用。先使旧回调失效，再排队启动新会话，
+     * 否则同一中继上新增的配对可能被上一份 LIST 覆盖。
+     */
+    internal fun reloadAfterSave() {
+        stopStreaming()
+        Status.state = StatusState.CONNECTING
+        // 仍在前台的应用重新启动服务，沿用首次启动的权限失败提示。
+        try {
+            startForegroundService(Intent(this, AudioStreamService::class.java))
+        } catch (_: RuntimeException) {
+            failAndStop("系统拒绝启动麦克风服务，请检查权限")
+        }
+    }
 
     private fun startStreaming(startId: Int = activeStartId) {
         if (sessionServer != null) return
@@ -229,17 +234,25 @@ class AudioStreamService : Service() {
             override fun onMacs(macs: List<MacInfo>) {
                 postIfCurrent {
                     // LIST 的 busy 包含本机桥接。不能让这次占用在断桥后拦截用户重选。
-                    val previous = store.macCache(server.id).associateBy { it.deviceId }
+                    val cached = store.macCache(server.id)
+                    val previous = cached.associateBy { it.deviceId }
                     val directory = macs.map { item ->
-                        val mac = if (item.name.isBlank() && item.deviceId in server.pairs)
-                            item.copy(name = previous[item.deviceId]?.name.orEmpty()) else item
+                        // 离线目录可以只返回 ID，两种模式都保留本站已知的电脑名。
+                        val mac = if (item.name.isBlank() && (!item.online || item.deviceId in server.pairs)) {
+                            item.copy(name = previous[item.deviceId]?.name.orEmpty())
+                        } else item
                         if (mac.busy && Status.bridgeStates[mac.deviceId] == StatusState.STREAMING) {
                             mac.copy(busy = false)
                         } else mac
                     }.sortedBy { it.deviceId }
-                    if (store.macCache(server.id) != directory) {
+                    if (cached != directory) {
                         store.saveMacCache(directory, server.id)
                         Status.macsRevision++
+                        // 其他电脑上线或改名，也可能让当前电脑变成同名目标。
+                        if (cached.desktopNames(activeDeviceId, Status.peerName)[activeDeviceId] !=
+                            directory.desktopNames(activeDeviceId, Status.peerName)[activeDeviceId]) {
+                            updateNotification(notificationText())
+                        }
                     }
                     Status.macDirectoryLoaded = true
                     removeMissingWaitingBridges(directory)
@@ -295,6 +308,9 @@ class AudioStreamService : Service() {
         oldLogin?.interrupt()
         waitForThread(oldLogin, 1000)
         sessionServer = null
+        // 仅清运行态。下次仍从该中继自己的存储恢复目标。
+        activeDeviceId = ""
+        Status.activeMacId = ""
         publishBridgeStates()
         Status.serverOnline = false
         Status.serverNeedsRetry = false
@@ -303,9 +319,17 @@ class AudioStreamService : Service() {
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
-    // ---- 桥接管理（Activity 通过 Intent 触发，主线程执行）----
+    // ---- 桥接管理（与按住、松开同在主线程执行，不排队到下一个会话）----
 
-    /** 连接或重试一台 Mac。已有可用或正在自动恢复的桥接时只切换目标。 */
+    internal fun selectDesktop(serverId: String, deviceId: String): Boolean {
+        val server = sessionServer ?: return false
+        if (preserveError || server.id != serverId || deviceId.isEmpty()) return false
+        if (server.pairs.isNotEmpty() && deviceId !in server.pairs) return false
+        connectBridge(deviceId)
+        return !preserveError && activeDeviceId == deviceId
+    }
+
+    /** 连接或重试一台电脑。已有可用或正在自动恢复的桥接时只切换目标。 */
     private fun connectBridge(deviceId: String) {
         val server = sessionServer ?: return
         val existing = synchronized(bridges) { bridges[deviceId] }
@@ -345,7 +369,10 @@ class AudioStreamService : Service() {
             override fun onPeerName(name: String) {
                 postIfCurrent {
                     bridge.peerName = name
-                    if (deviceId == activeDeviceId) Status.peerName = name
+                    if (deviceId == activeDeviceId && Status.peerName != name) {
+                        Status.peerName = name
+                        Status.macsRevision++
+                    }
                 }
             }
 
@@ -391,6 +418,7 @@ class AudioStreamService : Service() {
         if (deviceId != activeDeviceId) {
             if (pttHeld) activeBridge()?.client?.sendTalk(false, bridgeSerial(activeDeviceId))
             stopCapture()
+            Status.startedAt = 0L
             saveActiveTarget(deviceId)
             activeDeviceId = deviceId
             Status.activeMacId = deviceId
@@ -406,11 +434,17 @@ class AudioStreamService : Service() {
         if (changed && state == StatusState.STREAMING) {
             // 首次 LIST 也可能早于就绪回调，建桥成功后校正已经缓存的本机占用。
             sessionServer?.let { server ->
-                patchMacCache(server.id, deviceId) { it.copy(name = bridge.peerName, busy = false) }
+                patchMacCache(server.id, deviceId) {
+                    it.copy(name = bridge.peerName.ifBlank { it.name }, busy = false)
+                }
             }
         }
         if (changed) publishBridgeStates()
-        if (deviceId == activeDeviceId) publishActiveBridge(bridge)
+        if (deviceId == activeDeviceId) {
+            // 配对失效等终止性错误结束本轮手势。临时断线仍可让原目标恢复。
+            if (state == StatusState.ERROR) pttHeld = false
+            publishActiveBridge(bridge)
+        }
     }
 
     private fun publishActiveBridge(bridge: Bridge) {
@@ -427,11 +461,11 @@ class AudioStreamService : Service() {
             bridges.filter { (id, bridge) -> bridge.state.waitingForTarget && id !in registeredIds }.keys
         }
         missing.forEach(::removeBridge)
-        // 目录变化不是用户切换目标的操作，不能把本轮语音转发给其他就绪的 Mac。
+        // 目录变化不是用户切换目标的操作，不能把本轮语音转发给其他就绪的电脑。
         if (activeDeviceId in missing) clearActiveTarget()
     }
 
-    /** 撤销选择时同时结束手势，下次选中 Mac 后须重新按住。 */
+    /** 撤销选择时同时结束手势，下次选中电脑后须重新按住。 */
     private fun clearActiveTarget() {
         pttHeld = false
         stopCapture()
@@ -459,7 +493,8 @@ class AudioStreamService : Service() {
         applyState(state, Status.serverText)
     }
 
-    private fun disconnectMac(deviceId: String) {
+    internal fun disconnectDesktop(serverId: String, deviceId: String) {
+        if (sessionServer?.id != serverId || preserveError || deviceId !in bridges) return
         val wasActive = deviceId == activeDeviceId
         removeBridge(deviceId)
         if (!wasActive) return
@@ -491,7 +526,8 @@ class AudioStreamService : Service() {
 
     /** 按住说话：按下开始传输、松开停止（仅影响发送，不影响连接）。 */
     fun setTalking(on: Boolean) {
-        if (on && (activeBridge() == null || preserveError)) return
+        if (sessionServer == null || preserveError) return
+        if (on && (activeBridge() == null || Status.state == StatusState.ERROR)) return
         pttHeld = on
         syncTalkingStatus()
         // 只发给当前控制目标；未桥接时丢弃，桥接建立会重发
@@ -522,17 +558,29 @@ class AudioStreamService : Service() {
     }
 
     private fun notificationText(): String {
-        val name = Status.peerName.ifBlank { "Mac" }
+        val server = sessionServer ?: return Status.text
+        if (activeDeviceId.isEmpty()) return Status.text
+        val name = ServerStore(this).macCache(server.id)
+            .desktopNames(activeDeviceId, Status.peerName)[activeDeviceId]
         return when (Status.state) {
             StatusState.STREAMING -> if (Status.talking) "正在传输 · $name" else "已就绪 · $name"
+            StatusState.WAIT_BUSY -> "等待空闲 · $name"
+            StatusState.WAIT_PEER -> "等待上线 · $name"
+            StatusState.CONNECTING -> "正在连接 · $name"
+            StatusState.DISCONNECTED -> "已断开 · $name"
             else -> Status.text
         }
     }
 
     private fun patchMacCache(serverId: String, deviceId: String, patch: (MacInfo) -> MacInfo) {
         val store = ServerStore(this)
-        store.saveMacCache(store.macCache(serverId).map { if (it.deviceId == deviceId) patch(it) else it }, serverId)
+        val cached = store.macCache(serverId)
+        val current = cached.firstOrNull { it.deviceId == deviceId } ?: return
+        val next = patch(current)
+        if (next == current) return
+        store.saveMacCache(cached.map { if (it.deviceId == deviceId) next else it }, serverId)
         Status.macsRevision++
+        if (current.name != next.name) mainHandler.post { updateNotification(notificationText()) }
     }
 
     /** 采音循环：单实例，帧只发给当前控制目标。 */
@@ -600,7 +648,8 @@ class AudioStreamService : Service() {
                 val n = try {
                     record.read(frame, 0, FRAME_BYTES)
                 } catch (_: IllegalStateException) {
-                    // 服务停止时会释放 AudioRecord，释放并发发生时在此正常退出。
+                    // 主动停采时旧代次会被过滤，当前目标意外停采不能继续显示正在传输。
+                    failCaptureIfCurrent("录音已中断，请重试", generation, captureId, captureBridge, record)
                     break
                 } catch (_: SecurityException) {
                     failCaptureIfCurrent("没有麦克风权限", generation, captureId, captureBridge, record)
@@ -618,6 +667,7 @@ class AudioStreamService : Service() {
                     }
                 } else if (n < 0) {
                     Log.w(TAG, "AudioRecord.read 返回 $n")
+                    failCaptureIfCurrent("录音读取失败，请重试", generation, captureId, captureBridge, record)
                     break
                 }
             }
@@ -736,12 +786,9 @@ class AudioStreamService : Service() {
         const val ACTION_STOP = "com.remotevoice.app.STOP"
         const val ACTION_RESTART = "com.remotevoice.app.RESTART"
         const val ACTION_RETRY = "com.remotevoice.app.RETRY"
-        const val ACTION_SET_ACTIVE = "com.remotevoice.app.SET_ACTIVE"
-        const val ACTION_DISCONNECT_MAC = "com.remotevoice.app.DISCONNECT_MAC"
-        const val EXTRA_DEVICE_ID = "device_id"
         const val KEY_USER_STOPPED = "user_stopped"
 
-        // 首次手动配置时显示的公网中继，扫码可替换为 Mac 使用的地址。
+        // 首次手动配置时显示的公网中继，扫码可替换为电脑使用的地址。
         const val DEFAULT_SERVER = "https://voice-lz.github.ren"
 
         /** 证书更换（PLAN-025）的统一文案。 */

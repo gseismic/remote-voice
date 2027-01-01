@@ -125,7 +125,7 @@
                 android:id="@+id/text_status"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
+                android:ellipsize="middle"
                 android:singleLine="true"
                 android:text="@string/status_default"
                 android:textColor="@color/rv_tx"
@@ -137,7 +137,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:ellipsize="end"
+                android:ellipsize="middle"
                 android:fontFamily="monospace"
                 android:singleLine="true"
                 android:textColor="@color/rv_tx2"
@@ -172,7 +172,9 @@
                 android:id="@+id/big_t1"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:letterSpacing="0.15"
+                android:ellipsize="middle"
+                android:singleLine="true"
+                android:letterSpacing="0.05"
                 android:text="@string/big_idle_t1"
                 android:textColor="@color/rv_tx"
                 android:textSize="22sp"
@@ -221,7 +223,16 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:fontFamily="monospace"
-                android:text="已发送 0 帧 · 48kHz"
+                android:textColor="@color/rv_tx2"
+                android:textSize="10.5sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:layout_marginHorizontal="24dp"
+                android:gravity="center"
+                android:text="@string/mic_input_help"
                 android:textColor="@color/rv_tx2"
                 android:textSize="10.5sp" />
         </LinearLayout>

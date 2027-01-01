@@ -55,7 +55,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:background="@drawable/bg_field"
-                android:hint="服务器密码（Mac 端设置的那个）"
+                android:hint="服务器密码（仅共享目录需要）"
                 android:inputType="textPassword"
                 android:maxLines="1"
                 android:padding="12dp"
@@ -164,7 +164,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="网络恢复或 Mac 上线后自动连接，关闭后点按重试"
+                        android:text="网络恢复或电脑上线后自动连接，关闭后点按重试"
                         android:textColor="@color/rv_tx2"
                         android:textSize="10sp" />
                 </LinearLayout>

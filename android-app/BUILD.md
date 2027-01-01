@@ -1,9 +1,9 @@
 # Android App 编译与安装指南
 
 本文档说明如何在本地把 `android-app/` 编译为 APK 并安装到手机。
-适用代码基线：`app/build.gradle.kts`（v0.2.0）。
+当前版本见 [app/build.gradle.kts](app/build.gradle.kts)。
 
-> 快速回顾：本 App 为零第三方依赖的 Kotlin 前台服务采音推流端，
+> 快速回顾：本 App 使用 Kotlin 前台服务采音推流，扫码依赖 ZXing core，
 > 架构与部署全貌见根目录 `../README.md`。
 
 ---

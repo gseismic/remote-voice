@@ -1,6 +1,6 @@
 # remote-voice
 
-**跨平台开发版**已接入 Linux 的 Remote Voice Mic 和 Windows 的 VB-CABLE 路由。详见[设备选择和本机打包](mac-app-tauri/README.md#linux-与-windows-开发版音频)。Linux 已有开发包，Windows 仍待原生验收。下文保留 Mac 0.4.1 交付版说明。
+**跨平台开发版**的 Android 0.2.3 (5) 可按编号区分同名电脑，并按列表顺序切换已连接的目标。详见[手机配对、切换和无声排查](android-app/README.md)。Linux 已生成 Remote Voice Mic 调试包，Windows 已接入 VB-CABLE 路由，尚待原生编译。见[桌面设备选择和本机打包](mac-app-tauri/README.md#linux-与-windows-开发版音频)。三台电脑的混合传音仍待实测。下文保留 Mac 0.4.1 交付版说明。
 
 Mac 麦克风硬件损坏的替代方案：**Android 手机采音 → 中继服务器 → Mac 虚拟麦克风**。
 全链路自研、完全可控：TLS 加密，按住说话（PTT），手机按下不仅出声、还联动 Mac 端模拟 Fn

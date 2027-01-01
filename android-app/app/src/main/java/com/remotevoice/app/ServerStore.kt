@@ -7,7 +7,7 @@ import org.json.JSONObject
 
 /**
  * 目录条目（协议 v4 LIST 帧的手机侧模型，与 server MacInfo 对应）。
- * 同时用作主界面的 Mac 缓存（离线也可见）。
+ * 同时用作主界面的电脑缓存（离线也可见）。
  */
 data class MacInfo(
     val deviceId: String,
@@ -30,6 +30,13 @@ data class MacInfo(
             busy = o.optBoolean("busy", false),
         )
     }
+}
+
+/** 目录优先。首份 LIST 尚未返回时，用已认证的对端名称补空。 */
+internal fun List<MacInfo>.desktopNames(activeId: String = "", peerName: String = ""): DesktopNames {
+    val names = associateTo(linkedMapOf()) { it.deviceId to it.name }
+    if (activeId.isNotEmpty() && names[activeId].isNullOrBlank()) names[activeId] = peerName
+    return DesktopNames(names)
 }
 
 /**
@@ -120,7 +127,7 @@ class ServerStore(context: Context) {
         }
     }
 
-    /** 每台 Mac 的手机凭据单独保存，扫码和切换目标一次写入。 */
+    /** 每台电脑的手机凭据单独保存，扫码和切换目标一次写入。 */
     fun pair(pairing: ConfigParser.Pairing): Boolean {
         val address = pairing.server
         val device = pairing.deviceId ?: return false
@@ -131,17 +138,26 @@ class ServerStore(context: Context) {
                 .also { servers.add(it) }
         if (entry.pairs.size >= 32 && device !in entry.pairs) return false
         entry.pairs[device] = pairing.secret
-        val cached = macCache(entry.id).filterNot { it.deviceId == device }
-        val info = MacInfo(device, pairing.name.ifBlank { "Mac " + device.drop(5).take(6) }, false, false)
-        val cache = JSONArray().apply { (cached + info).forEach { put(it.toJson()) } }
+        val cache = pairedDirectory(entry.id, device, pairing.name)
         prefs.edit().putServers(servers).putString(KEY_ACTIVE_SERVER, entry.id)
             .putString("${KEY_BRIDGE_TARGET}_${entry.id}", device)
             .putString("${KEY_MAC_CACHE}_${entry.id}", cache.toString()).apply()
         return true
     }
 
+    /** 两种扫码都先显示本台电脑，等待首份 LIST 时也能核对同名目标。 */
+    private fun pairedDirectory(serverId: String, deviceId: String, name: String): JSONArray {
+        val cached = macCache(serverId)
+        val previous = cached.firstOrNull { it.deviceId == deviceId }
+        val entry = MacInfo(deviceId, name.ifBlank { previous?.name.orEmpty() }, false, false)
+        return JSONArray().apply {
+            cached.filterNot { it.deviceId == deviceId }.forEach { put(it.toJson()) }
+            put(entry.toJson())
+        }
+    }
+
     /** 新增或更新同一中继，HTTPS 和原生 TLS 在同地址上可独立保存。 */
-    fun add(server: ConfigParser.Parsed, password: String, deviceId: String? = null) {
+    fun add(server: ConfigParser.Parsed, password: String, deviceId: String? = null, name: String = "") {
         val servers = list().toMutableList()
         val existing = servers.firstOrNull { it.matches(server) && it.pairs.isEmpty() }
         val id: String
@@ -155,6 +171,9 @@ class ServerStore(context: Context) {
         }
         val editor = prefs.edit().putServers(servers).putString(KEY_ACTIVE_SERVER, id)
         if (deviceId != null) editor.putString("${KEY_BRIDGE_TARGET}_$id", deviceId)
+        if (!deviceId.isNullOrEmpty()) {
+            editor.putString("${KEY_MAC_CACHE}_$id", pairedDirectory(id, deviceId, name).toString())
+        }
         editor.apply()
     }
 
@@ -175,7 +194,7 @@ class ServerStore(context: Context) {
         prefs.edit().putServers(servers).apply()
     }
 
-    // ---- Mac 目录缓存（LIST 轮询结果，主界面离线也可见）----
+    // ---- 电脑目录缓存（LIST 轮询结果，主界面离线也可见）----
 
     fun target(serverId: String): String = prefs.getString("${KEY_BRIDGE_TARGET}_$serverId", "").orEmpty()
 
