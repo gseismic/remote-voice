@@ -35,3 +35,6 @@ mac-app-tauri/src-tauri/gen/
 
 # 构建产物（build 脚本输出）
 server/dist/
+
+# Linux 触摸板运行缓存
+linux-touchpad/__pycache__/

@@ -64,6 +64,10 @@ class ScanActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_scan)
+        if (intent.getBooleanExtra(EXTRA_TOUCHPAD, false)) {
+            findViewById<TextView>(R.id.scan_tip).setText(R.string.pad_scan_tip)
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
         preview = findViewById(R.id.preview)
         scanStatus = findViewById(R.id.scan_status)
         editPayload = findViewById(R.id.edit_payload)
@@ -313,7 +317,10 @@ class ScanActivity : Activity() {
     private fun submitPayload(raw: String) {
         if (isFinishing) return
         val payload = raw.trim()
-        if (ConfigParser.parsePairing(payload) == null) {
+        val valid = if (intent.getBooleanExtra(EXTRA_TOUCHPAD, false)) {
+            PadTarget.parse(payload) != null
+        } else ConfigParser.parsePairing(payload) != null
+        if (!valid) {
             Toast.makeText(this, "配对码无效，请扫描电脑上的配对二维码", Toast.LENGTH_LONG).show()
             return
         }
@@ -338,6 +345,7 @@ class ScanActivity : Activity() {
     }
 
     companion object {
+        const val EXTRA_TOUCHPAD = "touchpad"
         const val EXTRA_PAYLOAD = "payload"
         private const val REQ_CAMERA = 11
         private const val TAG = "ScanActivity"

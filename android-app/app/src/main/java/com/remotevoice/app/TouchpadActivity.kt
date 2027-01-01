@@ -26,8 +26,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 
-/** 语音页只在 API 28 以上启动。每次开始均由用户发起，不持久化设备选择。 */
+/** 触摸板在 API 28 以上可用。保存策略和网络配对，每次控制均由用户发起。 */
 @TargetApi(28)
 @SuppressLint("MissingPermission")
 class TouchpadActivity : Activity() {
@@ -51,7 +52,20 @@ class TouchpadActivity : Activity() {
     private lateinit var surface: TouchSurface
     private lateinit var devices: LinearLayout
     private lateinit var pairing: View
-    private val input = PadInput { if (isResumedPage) mouse?.send(it) }
+    private val pairingSetup by lazy { PadSetup(this, prefs) }
+    private var network: NetworkMouse? = null
+    private var online = false
+    private var candidates = emptyList<PadRoute>()
+    private val failures = mutableListOf<String>()
+    private var automaticBt: BluetoothDevice? = null
+    private lateinit var options: View
+    private lateinit var policy: Button
+    private lateinit var bind: Button
+    private val input = PadInput {
+        if (isResumedPage) {
+            if (online) network?.send(it) else mouse?.send(it)
+        }
+    }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -60,7 +74,7 @@ class TouchpadActivity : Activity() {
                 BluetoothAdapter.ACTION_STATE_CHANGED -> {
                     when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
                         BluetoothAdapter.STATE_OFF, BluetoothAdapter.STATE_TURNING_OFF ->
-                            finishSession("蓝牙已关闭，请重新开启。")
+                            bluetoothFailure("蓝牙已关闭，请重新开启。")
                     }
                 }
                 BluetoothDevice.ACTION_BOND_STATE_CHANGED -> render()
@@ -71,6 +85,12 @@ class TouchpadActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         setContentView(R.layout.activity_touchpad)
+        options = findViewById(R.id.pad_options)
+        policy = findViewById(R.id.pad_policy)
+        bind = findViewById(R.id.pad_bind)
+        policy.setOnClickListener { pairingSetup.choose { finishSession() } }
+        bind.setOnClickListener { bindBluetooth() }
+        findViewById<Button>(R.id.pad_scan).setOnClickListener { pairingSetup.scan() }
         heading = findViewById(R.id.pad_heading)
         status = findViewById(R.id.pad_status)
         target = findViewById(R.id.pad_target)
@@ -154,11 +174,12 @@ class TouchpadActivity : Activity() {
             if (mouse == null) startMouse()
         }
         if (mouse != null) render()
+        if (online) surface.input = input
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus && isResumedPage && mouse?.active != null) resetInput()
+        if (!hasFocus && isResumedPage && (mouse?.active != null || online)) resetInput()
     }
 
     override fun onPause() {
@@ -179,6 +200,11 @@ class TouchpadActivity : Activity() {
     }
 
     private fun finishSession(message: String? = null) {
+        candidates = emptyList()
+        automaticBt = null
+        online = false
+        network?.close()
+        network = null
         val old = mouse
         mouse = null
         old?.close()
@@ -193,13 +219,117 @@ class TouchpadActivity : Activity() {
         setup.scrollTo(0, 0)
         pairing.visibility = View.GONE
         stop.visibility = View.INVISIBLE
-        target.setText(R.string.pad_bluetooth)
+        target.setText(R.string.pad_title)
         target.setTextColor(getColor(R.color.rv_tx))
-        heading.text = if (message == null) getString(R.string.pad_intro) else "触摸板未开启"
-        status.text = message ?: getString(R.string.pad_prompt)
-        action.visibility = View.VISIBLE
-        action.setText(R.string.pad_enable)
-        action.setOnClickListener { enable() }
+        val device = pairingSetup.computer
+        val mode = pairingSetup.policy
+        val btOnly = mode == PadPolicy.BLUETOOTH
+        options.visibility = View.VISIBLE
+        policy.text = getString(R.string.pad_policy, mode.title)
+        bind.visibility = if (mode == PadPolicy.AUTO && device != null) View.VISIBLE else View.GONE
+        bind.text = pairingSetup.bluetooth?.let { "已关联蓝牙 · ${it.takeLast(8)}　修改" } ?: "未关联蓝牙，自动跳过　关联"
+        heading.text = when {
+            btOnly -> getString(R.string.pad_intro)
+            device == null -> "配对 Linux 电脑"
+            else -> getString(R.string.pad_network_target, device.name, device.id.takeLast(8))
+        }
+        status.text = message ?: when {
+            btOnly -> getString(R.string.pad_prompt)
+            device == null -> "请打开电脑的 Remote Input 触摸板，显示配对码并用手机扫码。"
+            else -> "局域网  ${device.address ?: "未设置"}\n" + when {
+                mode == PadPolicy.LOCAL -> "仅在本地网络连接，不经过服务器。"
+                mode == PadPolicy.SERVER -> "仅使用服务器中转，输入经过端到端加密。"
+                else -> "按所选顺序连接，允许通过公网服务器中转。"
+            }
+        }
+        action.visibility = if (device == null && !btOnly) View.GONE else View.VISIBLE
+        action.text = if (btOnly) "开启蓝牙触摸板" else "连接电脑"
+        action.setOnClickListener {
+            if (btOnly) enable() else startRoutes()
+        }
+    }
+
+    private fun bindBluetooth() {
+        if (!permitted()) {
+            Toast.makeText(this, "请先用「仅蓝牙」完成授权和系统配对", Toast.LENGTH_LONG).show()
+            return
+        }
+        val list = runCatching { adapter?.bondedDevices?.toList().orEmpty() }.getOrDefault(emptyList())
+        val names = list.map { label(it) } + "解除关联，跳过蓝牙"
+        android.app.AlertDialog.Builder(this).setTitle("只关联同一台电脑的蓝牙")
+            .setItems(names.toTypedArray()) { _, index ->
+                pairingSetup.bluetooth = list.getOrNull(index)?.address
+                finishSession()
+            }.setNegativeButton("取消", null).show()
+    }
+
+    private fun startRoutes() {
+        val device = pairingSetup.computer ?: return
+        failures.clear()
+        val address = pairingSetup.bluetooth
+        automaticBt = if (pairingSetup.policy == PadPolicy.AUTO && address != null && permitted()) {
+            runCatching {
+                adapter?.takeIf { it.isEnabled }?.bondedDevices?.firstOrNull { it.address == address }
+            }.getOrNull()
+        } else null
+        candidates = pairingSetup.policy.candidates(automaticBt != null, device.address != null)
+        nextRoute()
+    }
+
+    private fun nextRoute() {
+        if (!isResumedPage) return finishSession()
+        val device = pairingSetup.computer ?: return finishSession()
+        val route = candidates.firstOrNull() ?: return finishSession(
+            failures.joinToString("\n").ifEmpty { "配对码没有局域网地址，请重新扫码或选择服务器。" })
+        candidates = candidates.drop(1)
+        options.visibility = View.GONE
+        setup.visibility = View.VISIBLE
+        controls.visibility = View.GONE
+        controls.keepScreenOn = false
+        action.visibility = View.GONE
+        stop.visibility = View.VISIBLE
+        target.setText(R.string.pad_title)
+        target.setTextColor(getColor(R.color.rv_tx))
+        heading.text = getString(R.string.pad_connecting, route.title)
+        val lines = failures + device.name
+        status.text = lines.joinToString(separator = "\n")
+        if (route == PadRoute.BT) {
+            startMouse()
+            return
+        }
+        val connection = NetworkMouse(route, device, { session ->
+            if (session === network) {
+                online = true
+                setup.visibility = View.GONE
+                controls.visibility = View.VISIBLE
+                controls.keepScreenOn = true
+                surface.input = if (isResumedPage) input else null
+                target.text = getString(R.string.pad_network_target, device.name, route.title)
+                target.setTextColor(getColor(R.color.rv_green))
+            }
+        }, { session, message, retry ->
+            if (session === network) {
+                online = false
+                network = null
+                surface.input = null
+                resetInput()
+                failures.add("${route.title} · $message")
+                if (retry) nextRoute() else finishSession(failures.joinToString("\n"))
+            }
+        })
+        network = connection
+        connection.start()
+    }
+
+    private fun bluetoothFailure(message: String) {
+        if (automaticBt == null) return finishSession(message)
+        automaticBt = null
+        mouse?.close()
+        mouse = null
+        surface.input = null
+        resetInput()
+        failures.add("蓝牙 · $message")
+        nextRoute()
     }
 
     private fun permitted() = Build.VERSION.SDK_INT < 31 ||
@@ -241,6 +371,11 @@ class TouchpadActivity : Activity() {
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         super.onActivityResult(code, result, data)
         when (code) {
+            PadSetup.SCAN -> if (result == RESULT_OK) {
+                data?.getStringExtra(ScanActivity.EXTRA_PAYLOAD)?.let { raw ->
+                    pairingSetup.confirm(raw) { finishSession() }
+                }
+            }
             ENABLE -> if (result == RESULT_OK) resumeStart = true else finishSession("开启蓝牙后才能连接电脑。")
             SETTINGS -> finishSession()
             DISCOVER -> {
@@ -254,18 +389,20 @@ class TouchpadActivity : Activity() {
 
     private fun startMouse() {
         if (mouse != null || !isResumedPage) return
-        val bt = adapter ?: return finishSession("此设备没有可用的蓝牙适配器。")
-        if (!permitted()) return finishSession("请允许附近设备权限后重试。")
+        val bt = adapter ?: return bluetoothFailure("此设备没有可用的蓝牙适配器。")
+        if (!permitted()) return bluetoothFailure("请允许附近设备权限后重试。")
         try {
             if (!bt.isEnabled) {
+                if (automaticBt != null) return bluetoothFailure("蓝牙已关闭。")
                 systemDialog(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), ENABLE)
                 return
             }
         } catch (_: SecurityException) {
-            finishSession("附近设备权限不可用，请重新授权。")
+            bluetoothFailure("附近设备权限不可用，请重新授权。")
             return
         }
-        val session = HidMouse(bt, ::render, ::finishSession)
+        options.visibility = View.GONE
+        val session = HidMouse(bt, ::render, ::bluetoothFailure)
         mouse = session
         render()
         session.open(this)
@@ -277,7 +414,14 @@ class TouchpadActivity : Activity() {
     private fun render() {
         val session = mouse ?: return
         try {
-            if (!permitted()) return finishSession("请允许附近设备权限后重试。")
+            if (!permitted()) return bluetoothFailure("请允许附近设备权限后重试。")
+            val expected = automaticBt
+            if (expected != null && session.ready && session.active == null && session.pending == null) {
+                if (session.incoming != null && session.incoming != expected) {
+                    bluetoothFailure("当前蓝牙设备与关联电脑不同")
+                } else session.select(expected)
+                return
+            }
             val host = session.active
             stop.visibility = View.VISIBLE
             controls.visibility = if (host == null) View.GONE else View.VISIBLE
@@ -285,7 +429,7 @@ class TouchpadActivity : Activity() {
             setup.visibility = if (host == null) View.VISIBLE else View.GONE
             surface.input = if (host != null && isResumedPage) input else null
             if (host != null) {
-                target.text = getString(R.string.pad_active, label(host))
+                target.text = getString(R.string.pad_active, "蓝牙 · ${label(host)}")
                 target.setTextColor(getColor(R.color.rv_green))
                 return
             }
@@ -313,7 +457,7 @@ class TouchpadActivity : Activity() {
                 else -> showDevices(session)
             }
         } catch (_: SecurityException) {
-            finishSession("附近设备权限不可用，请重新授权。")
+            bluetoothFailure("附近设备权限不可用，请重新授权。")
         }
     }
 

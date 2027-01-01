@@ -1,0 +1,4 @@
+cryptography>=38
+Pillow>=9
+qrcode>=7
+python-xlib>=0.31

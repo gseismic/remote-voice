@@ -25,7 +25,7 @@
             android:ellipsize="middle"
             android:gravity="center"
             android:singleLine="true"
-            android:text="@string/pad_bluetooth"
+            android:text="@string/pad_title"
             android:textColor="@color/rv_tx"
             android:textSize="16sp"
             android:textStyle="bold" />
@@ -74,6 +74,35 @@
                 android:text="@string/pad_prompt"
                 android:textColor="@color/rv_tx2"
                 android:textSize="14sp" />
+
+            <LinearLayout
+                android:id="@+id/pad_options"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:orientation="vertical">
+
+                <Button
+                    android:id="@+id/pad_policy"
+                    style="@style/PadButton"
+                    android:layout_width="match_parent"
+                    android:background="@drawable/bg_iconbtn"
+                    android:foreground="?android:attr/selectableItemBackground"
+                    android:textColor="@color/rv_amber" />
+
+                <Button
+                    android:id="@+id/pad_bind"
+                    style="@style/PadButton"
+                    android:layout_width="match_parent"
+                    android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/pad_scan"
+                    style="@style/PadButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/pad_scan" />
+            </LinearLayout>
 
             <Button
                 android:id="@+id/pad_action"

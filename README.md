@@ -1,6 +1,8 @@
 # remote-voice
 
-**Android 0.3.0 (6) 开发版新增蓝牙触摸板**。在「远程麦克风」首页点「触摸板」，让附近的电脑把手机当作蓝牙鼠标。支持单指移动、轻点、双指滚动和拖动。Android 9 及以上还需系统支持蓝牙 HID 外设。无需先扫语音码或安装电脑端。见[触摸板操作与排障](android-app/README.md#蓝牙触摸板)和 [Remote Input 系统蓝图](docs/design/remote-input-20270101-blueprint.md)。键盘、局域网和公网键鼠控制仍在规划中。
+**Android 0.3.1 (7) 开发版支持通过局域网和服务器控制 Linux 指针**。电脑打开 [Remote Input 触摸板](linux-touchpad/README.md)，选择接收方式并显示配对码。手机从「远程麦克风」首页进入「触摸板」→「扫码配对电脑」，选好连接方式后点「连接电脑」。控制时顶部会显示实际路径。适用于 Android 9 以上和 Linux X11 桌面。
+
+也可选「仅蓝牙」。需要手机支持蓝牙 HID 外设，电脑能连接蓝牙鼠标，无需安装接收器。三条路径共用移动、点击、双指滚动和拖动手势。见[操作与连接策略](android-app/README.md#网络触摸板)和 [Remote Input 系统蓝图](docs/design/remote-input-20270101-blueprint.md)。键盘仍在规划中。
 
 语音模式可按编号区分同名电脑，并按列表顺序切换已连接的目标。详见[手机配对、切换和无声排查](android-app/README.md)。Linux 已生成 Remote Voice Mic 调试包，Windows 已接入 VB-CABLE 路由，尚待原生编译。见[桌面设备选择和本机打包](mac-app-tauri/README.md#linux-与-windows-开发版音频)。三台电脑的混合传音仍待实测。下文保留 Mac 0.4.1 交付版说明。
 
@@ -39,6 +41,7 @@ Android 手机: 按住说话(PTT)              中继服务器                  
 
 | 目录 | 运行端 | 语言 | 介绍 |
 |---|---|---|---|
+| [`linux-touchpad/`](linux-touchpad/README.md) | Linux X11 | Python | 触摸板接收窗口、独立配对、局域网直连与可选的服务器中转 |
 | [`server/`](server/README.md) | 公网 Linux 服务器 | Go（标准库零依赖） | 中继服务器：TLS + 个人配对或共享密码 + Mac 目录（LIST）+ 1:1 桥接 + 按 IP 限速防爆破；`-cert/-key` 加载 Let's Encrypt 证书；含调试工具 `cmd/fakephone` |
 | [`mac-app-tauri/`](mac-app-tauri/README.md) | macOS | Rust/Tauri | 唯一受支持 Mac 客户端；首次自动生成设备身份；收流写入 BlackHole，PTT 联动模拟 Fn 触发语音输入；首页出示配对二维码 |
 | [`android-app/`](android-app/README.md) | Android 手机 | Kotlin（运行时依赖 ZXing Core 扫码，JUnit 仅测试使用） | 前台服务 + 按住说话（PTT），Mac 目录一键连接、多 Mac 同时连接 + 左右滑动切换，扫码配对（扫 Mac 二维码一步完成配置+连接） |

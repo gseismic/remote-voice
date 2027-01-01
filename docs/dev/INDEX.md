@@ -391,3 +391,6 @@
 
 - **2027-01-01 13:51** | [PLAN-061-remote-input-touchpad.md](PLAN-061-remote-input-touchpad.md) → [PLAN-061-remote-input-touchpad-OUTCOME.md](PLAN-061-remote-input-touchpad-OUTCOME.md)
   完成 [Remote Input 系统蓝图](../design/remote-input-20270101-blueprint.md)和 Android 0.3.0 (6) 蓝牙触摸板。11 项 JVM 测试通过，双模拟器确认位移、双轴滚动、左右键、拖拽及后台释放。Redmi 已同签名覆盖升级并验证异步注册修复。实体电脑联测待完成，当前 Linux 主机未识别到蓝牙适配器。
+
+- **2027-01-01 14:22** | [PLAN-062-linux-network-touchpad.md](PLAN-062-linux-network-touchpad.md) → [PLAN-062-linux-network-touchpad-OUTCOME.md](PLAN-062-linux-network-touchpad-OUTCOME.md)
+  Android 0.3.1 (7) 增加三种固定路径、两种网络优先顺序及三路自动选择，安装 Linux X11 接收器。Redmi 同签名升级成功，局域网和公网中转均实测控制本机光标，双向回退通过。桌面点击拖动在隔离 X11 验证。Android 14 项、Linux 8 项和 Go 竞态测试通过。实体扫码、双指联测及跨运营商网络待验。

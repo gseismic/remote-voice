@@ -254,7 +254,7 @@ class RelayClient(
         val out = sock.getOutputStream()
         if (mode == ConfigParser.TlsMode.HTTPS) {
             sock.soTimeout = CONNECT_TIMEOUT_MS
-            upgradeHttps(input, out)
+            upgradeRelayHttps(host, port, input, out)
         }
 
         // AUTH 是升级完成后的首个数据帧，个人配对只发送所选目标的摘要，目录会话按已扫码设备查询。
@@ -343,41 +343,6 @@ class RelayClient(
         } finally {
             heartbeat.interrupt()
         }
-    }
-
-    /** 完成 HTTP/1.1 中继升级，复用输入缓冲区继续读取数据帧。 */
-    private fun upgradeHttps(input: DataInputStream, out: OutputStream) {
-        val authority = "${ConfigParser.formatHost(host)}:$port"
-        val request = "GET /relay HTTP/1.1\r\nHost: $authority\r\n" +
-            "Connection: Upgrade\r\nUpgrade: $RELAY_UPGRADE\r\n\r\n"
-        out.write(request.toByteArray(Charsets.US_ASCII))
-        out.flush()
-
-        val headers = ByteArray(8192)
-        val deadline = System.nanoTime() + CONNECT_TIMEOUT_MS * 1_000_000L
-        var length = 0
-        while (length < headers.size) {
-            if (System.nanoTime() - deadline >= 0) throw SocketTimeoutException("HTTPS 中继握手超时")
-            headers[length++] = input.readByte()
-            if (length < 4 || headers[length - 4] != '\r'.code.toByte() ||
-                headers[length - 3] != '\n'.code.toByte() || headers[length - 2] != '\r'.code.toByte() ||
-                headers[length - 1] != '\n'.code.toByte()) continue
-
-            val lines = String(headers, 0, length, Charsets.ISO_8859_1).split("\r\n")
-            val status = lines.first().split(' ', limit = 3)
-            val switching = status.firstOrNull() == "HTTP/1.1" && status.getOrNull(1) == "101"
-            val connection = lines.drop(1).any { line ->
-                line.substringBefore(':').equals("Connection", ignoreCase = true) &&
-                    line.substringAfter(':', "").split(',').any { it.trim().equals("Upgrade", ignoreCase = true) }
-            }
-            val upgrade = lines.drop(1).any { line ->
-                line.substringBefore(':').equals("Upgrade", ignoreCase = true) &&
-                    line.substringAfter(':', "").trim().equals(RELAY_UPGRADE, ignoreCase = true)
-            }
-            if (!switching || !connection || !upgrade) throw IOException("服务器未接受中继协议升级")
-            return
-        }
-        throw IOException("HTTPS 中继响应头过长")
     }
 
     /**
@@ -626,8 +591,42 @@ class RelayClient(
 
     private companion object {
         const val TAG = "RelayClient"
-        const val RELAY_UPGRADE = "remote-voice"
         const val CONNECT_TIMEOUT_MS = 10_000
         const val AUTH_TIMEOUT_MS = 10_000
     }
+}
+
+/** 完成 HTTP/1.1 中继升级，复用输入缓冲区继续读取数据帧。 */
+internal fun upgradeRelayHttps(host: String, port: Int, input: DataInputStream, out: OutputStream) {
+    val authority = "${ConfigParser.formatHost(host)}:$port"
+    val request = "GET /relay HTTP/1.1\r\nHost: $authority\r\n" +
+        "Connection: Upgrade\r\nUpgrade: remote-voice\r\n\r\n"
+    out.write(request.toByteArray(Charsets.US_ASCII))
+    out.flush()
+
+    val headers = ByteArray(8192)
+    val deadline = System.nanoTime() + 10_000L * 1_000_000L
+    var length = 0
+    while (length < headers.size) {
+        if (System.nanoTime() - deadline >= 0) throw SocketTimeoutException("HTTPS 中继握手超时")
+        headers[length++] = input.readByte()
+        if (length < 4 || headers[length - 4] != '\r'.code.toByte() ||
+            headers[length - 3] != '\n'.code.toByte() || headers[length - 2] != '\r'.code.toByte() ||
+            headers[length - 1] != '\n'.code.toByte()) continue
+
+        val lines = String(headers, 0, length, Charsets.ISO_8859_1).split("\r\n")
+        val status = lines.first().split(' ', limit = 3)
+        val switching = status.firstOrNull() == "HTTP/1.1" && status.getOrNull(1) == "101"
+        val connection = lines.drop(1).any { line ->
+            line.substringBefore(':').equals("Connection", ignoreCase = true) &&
+                line.substringAfter(':', "").split(',').any { it.trim().equals("Upgrade", ignoreCase = true) }
+        }
+        val upgrade = lines.drop(1).any { line ->
+            line.substringBefore(':').equals("Upgrade", ignoreCase = true) &&
+                line.substringAfter(':', "").trim().equals("remote-voice", ignoreCase = true)
+        }
+        if (!switching || !connection || !upgrade) throw IOException("服务器未接受中继协议升级")
+        return
+    }
+    throw IOException("HTTPS 中继响应头过长")
 }

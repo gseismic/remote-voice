@@ -1,6 +1,10 @@
 <resources>
     <string name="pad_title">触摸板</string>
-    <string name="pad_bluetooth">蓝牙触摸板</string>
+    <string name="pad_scan_tip">扫描 Linux 触摸板接收器的配对码，确认后保存</string>
+    <string name="pad_connecting">正在连接 · %1$s</string>
+    <string name="pad_scan">扫码配对电脑</string>
+    <string name="pad_policy">连接方式　%1$s ▾</string>
+    <string name="pad_network_target">%1$s · %2$s</string>
     <string name="pad_active">● %1$s</string>
     <string name="pad_back">返回</string>
     <string name="pad_stop">断开</string>
