@@ -1,5 +1,7 @@
 package com.remotevoice.app
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
 import org.json.JSONObject
@@ -48,12 +50,13 @@ internal class NetworkMouse(
     private val target: PadTarget,
     private val ready: (NetworkMouse) -> Unit,
     private val failed: (NetworkMouse, String, Boolean) -> Unit,
+    private val picture: (NetworkMouse, Int, Bitmap?, String?) -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val finished = AtomicBoolean()
     private val sockets = mutableListOf<Socket>()
     private val unconfirmed = AtomicInteger()
-    private val queue = ArrayBlockingQueue<MouseReport>(64)
+    private val queue = ArrayBlockingQueue<PadPacket>(64)
     private val timeout = Runnable { finish("连接超时", true) }
     @Volatile private var active = false
 
@@ -98,9 +101,10 @@ internal class NetworkMouse(
                 thread(isDaemon = true, name = "pointer-send") { writeLoop(output) }
                 tls.soTimeout = 2900
                 while (!finished.get()) {
-                    when (input.read()) {
+                    when (val kind = input.read()) {
                         46 -> unconfirmed.decrementAndGet()
                         33 -> throw Refused("电脑已停止接收")
+                        'J'.code, 'D'.code, 'E'.code -> readPicture(kind, input)
                         else -> throw IOException("连接已断开")
                     }
                 }
@@ -114,25 +118,46 @@ internal class NetworkMouse(
         }
     }
 
-    fun send(event: MouseReport) {
+    /** 解码在网络线程进行。先验证尺寸，再分配像素缓冲。 */
+    private fun readPicture(kind: Int, input: DataInputStream) {
+        val serial = input.readUnsignedShort()
+        val error = when (kind) {
+            'D'.code -> "电脑尚未允许投屏。请先停止接收，勾选「允许投屏至手机」，再开启接收并重新连接。"
+            'E'.code -> "无法读取电脑画面，请检查桌面状态后重新投屏。"
+            else -> null
+        }
+        val bitmap = if (error == null) {
+            val length = input.readInt()
+            if (length !in 1..1048576) throw Refused("投屏帧长度无效")
+            val jpeg = ByteArray(length).also { input.readFully(it) }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(jpeg, 0, length, bounds)
+            if (bounds.outMimeType != "image/jpeg" || bounds.outWidth !in 1..1440 || bounds.outHeight !in 1..1080) {
+                throw Refused("投屏画面尺寸无效")
+            }
+            BitmapFactory.decodeByteArray(jpeg, 0, length) ?: throw Refused("投屏画面解码失败")
+        } else null
+        main.post { if (!finished.get()) picture(this, serial, bitmap, error) }
+    }
+
+    fun send(event: MouseReport) = send(PadPacket.relative(event))
+
+    fun send(event: PadPacket) {
         if (active && !finished.get() && !queue.offer(event)) finish("网络拥塞，已停止本次操作", false)
     }
 
     private fun writeLoop(output: DataOutputStream) {
-        var state = 0
+        var idle = PadPacket(0)
         try {
             while (!finished.get()) {
-                val event = queue.poll(400, TimeUnit.MILLISECONDS) ?: MouseReport(state)
+                val event = queue.poll(400, TimeUnit.MILLISECONDS) ?: idle
                 if (finished.get()) return
                 if (unconfirmed.incrementAndGet() > 96) {
                     finish("网络积压，已停止本次操作", false)
                     return
                 }
-                state = event.buttons
-                val bytes = java.nio.ByteBuffer.allocate(9).put(state.toByte())
-                    .putShort(event.x.toShort()).putShort(event.y.toShort())
-                    .putShort(event.wheel.toShort()).putShort(event.pan.toShort())
-                output.write(bytes.array())
+                idle = event.heartbeat()
+                output.write(event.bytes())
                 output.flush()
             }
         } catch (_: Exception) {

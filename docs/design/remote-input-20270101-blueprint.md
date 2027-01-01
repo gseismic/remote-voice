@@ -6,7 +6,7 @@
 
 ## 1. 目标与范围
 
-手机补齐身边设备缺少的输入能力。用户看着目标屏幕操作，手机无需回传画面。典型流程是用手指点进电脑的输入框、按住说话、用键盘修订几个字后回车。先把第一步做成独立可用的产品，再打通其余步骤。Remote Input 是系统方向。首期保留「远程麦克风」包名、图标和历史设置，增加「触摸板」。
+手机补齐身边设备缺少的输入能力。普通触摸板可看着目标屏幕操作，绘图时可选用[投屏画板](touchpad-20270101-mirror.md)。Android 0.3.2 支持方向选择、X11 画面回传和绝对鼠标定位，电脑需单独允许屏幕共享。典型流程是用手指点进电脑的输入框、按住说话、用键盘修订几个字后回车。先把第一步做成独立可用的产品，再打通其余步骤。Remote Input 是系统方向。首期保留「远程麦克风」包名、图标和历史设置，增加「触摸板」。
 
 现状来自 [原始目标](../../GOAL.md)、[混合桌面结果](../dev/PLAN-060-mixed-desktops-OUTCOME.md)、[语音服务](../../android-app/app/src/main/java/com/remotevoice/app/AudioStreamService.kt)、[桌面能力设计](desktop-20270101-cross-platform.md) 和 [Fn 联动](../../mac-app-tauri/src-tauri/src/keyinject.rs#L1)。Android 按住说话，Go 中继按会话桥接，桌面输出到虚拟麦克风。Mac 额外处理 Fn。[v4](../../server/internal/protocol/protocol.go#L16) 没有通用键鼠或文字事件。现存局域网发现查找的是中继，不能当作已建立的手机到电脑直连。
 

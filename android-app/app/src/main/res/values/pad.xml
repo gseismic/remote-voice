@@ -1,5 +1,12 @@
 <resources>
     <string name="pad_title">触摸板</string>
+    <string name="pad_direction">屏幕方向</string>
+    <string name="pad_auto">自动</string>
+    <string name="pad_project">投屏</string>
+    <string name="pad_canvas">电脑画面，点按或划动绘图</string>
+    <string name="pad_any">笔和手</string>
+    <string name="pad_pen">仅笔</string>
+    <string name="pad_wait">正在获取电脑画面…</string>
     <string name="pad_scan_tip">扫描 Linux 触摸板接收器的配对码，确认后保存</string>
     <string name="pad_connecting">正在连接 · %1$s</string>
     <string name="pad_scan">扫码配对电脑</string>

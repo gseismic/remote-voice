@@ -2,14 +2,17 @@
 
 import asyncio
 import json
+from io import BytesIO
 import os
 from pathlib import Path
 import ssl
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 from network import Identity, PACKET, Receiver
+from projection import DOWN, END, FRAME, IDLE, capture
 
 
 class FakePointer:
@@ -24,6 +27,10 @@ class FakePointer:
     def release(self):
         if self.buttons:
             self.apply(0, 0, 0, 0, 0)
+
+    def absolute(self, down, x, y, size):
+        self.buttons = int(down)
+        self.trace.append((down, x, y, size))
 
 
 class ReceiverTests(unittest.IsolatedAsyncioTestCase):
@@ -106,6 +113,42 @@ class ReceiverTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await reader.read(), b"")
         self.assertEqual(self.pointer.trace, [])
 
+    async def test_screen_requires_opt_in(self):
+        """普通鼠标授权无法取图或发送绝对笔迹，拒绝后仍能用触摸板。"""
+        reader, writer, _ = await self.connect()
+        with patch("projection.capture") as grab:
+            writer.write(PACKET.pack(FRAME, 3, 0, 0, 0) + PACKET.pack(DOWN, 100, 200, 3, 0))
+            self.assertEqual(await reader.readexactly(5), b"D\0\3..")
+            grab.assert_not_called()
+        writer.write(PACKET.pack(0, 9, 8, 0, 0))
+        self.assertEqual(await reader.readexactly(1), b".")
+        self.assertEqual(self.pointer.trace, [(0, 9, 8, 0, 0)])
+
+    async def test_pen_and_end(self):
+        """校验帧编号、心跳保持、旧笔迹丢弃和退出时松键。"""
+        self.rx.allow_screen = True
+        self.rx.unlocked = lambda: True
+        reader, writer, _ = await self.connect()
+        with patch("projection.capture", return_value=((800, 600), b"data")):
+            writer.write(PACKET.pack(FRAME, 7, 0, 0, 0))
+            self.assertEqual(await reader.readexactly(12), b".J\0\7\0\0\0\4data")
+        writer.write(PACKET.pack(DOWN, 124, 56, 6, 0) + PACKET.pack(DOWN, 42, 54, 7, 0)
+                     + PACKET.pack(IDLE, 0, 0, 0, 0))
+        self.assertEqual(await reader.readexactly(3), b"...")
+        self.assertEqual(self.pointer.trace, [(True, 42, 54, (800, 600))])
+        self.assertEqual(self.pointer.buttons, 1)
+        writer.write(PACKET.pack(END, 0, 0, 0, 0))
+        self.assertEqual(await reader.readexactly(1), b".")
+        self.assertEqual(self.pointer.buttons, 0)
+
+    async def test_locked_no_frame(self):
+        """桌面状态无法确认时不能下发图片。"""
+        self.rx.allow_screen = True
+        reader, writer, _ = await self.connect()
+        with patch("projection.capture", return_value=((800, 600), b"private")):
+            writer.write(PACKET.pack(FRAME, 1, 0, 0, 0))
+            self.assertEqual(await reader.readexactly(4), b".E\0\1")
+
     async def test_identity(self):
         """普通重启保留控制授权，主动重置同时轮换目标、证书和配对令牌。"""
         old = Identity(Path(self.dir.name))
@@ -117,6 +160,26 @@ class ReceiverTests(unittest.IsolatedAsyncioTestCase):
 
 @unittest.skipUnless(os.getenv("REMOTE_INPUT_XVFB") == "1", "仅隔离显示器可运行")
 class X11Tests(unittest.TestCase):
+    def test_screen_pointer(self):
+        """隔离桌面真实抓帧及绝对定位，验证按下和抬起时的像素位置。"""
+        from PIL import Image
+        from pointer import Pointer
+        p = Pointer()
+        self.addCleanup(p.close)
+        root = p.display.screen().root
+        size, data = capture(True)
+        with Image.open(BytesIO(data)) as image:
+            image.load()
+            self.assertEqual(image.format, "JPEG")
+            self.assertLessEqual(image.width, 960)
+            self.assertLessEqual(image.height, 720)
+        p.absolute(True, 0, 0, size)
+        start = root.query_pointer()
+        self.assertEqual((start.root_x, start.root_y, start.mask), (0, 0, 256))
+        p.absolute(False, 32767, 32767, size)
+        end = root.query_pointer()
+        self.assertEqual((end.root_x, end.root_y, end.mask), (size[0]-1, size[1]-1, 0))
+
     def test_xtest(self):
         """在隔离窗口直接观察 XTEST 位移、双轴滚轮和退出时释放的按钮。"""
         from Xlib import X

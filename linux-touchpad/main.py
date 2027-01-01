@@ -99,6 +99,11 @@ class Window:
         self.ip.pack(fill="x", padx=4, pady=(4, 0))
         self.relay_check, self.relay_status = self.route("允许服务器中转", self.relay)
         self.label(root, "voice-lz.github.ren   ·   端到端 TLS", SOFT, 11).pack(anchor="w", padx=6)
+        self.share = tk.BooleanVar(value=False)
+        self.share_check, self.share_status = self.route("允许投屏至手机", self.share)
+        self.share_status.configure(text="默认关闭")
+        self.share_check.configure(command=self.update_share_status)
+        self.label(root, "请先配对。勾选后本次接收可共享整个桌面。", SOFT, 11).pack(anchor="w", padx=6)
         self.toggle = self.button(root, "开启接收", self.switch, GOLD, BG)
         self.toggle.pack(fill="x", pady=(22, 10))
         row = tk.Frame(root, bg=BG)
@@ -150,9 +155,12 @@ class Window:
         self.button(win, "关闭", win.destroy, CARD, TEXT).pack(fill="x", pady=(12, 0))
         win.after(120000, win.destroy)
 
+    def update_share_status(self):
+        self.share_status.configure(text="已允许" if self.share.get() else "未允许", fg=SOFT)
+
     def reset_pair(self):
         if messagebox.askyesno("重置配对", "所有旧触摸板配对码都会失效，手机需要重新扫码。"):
-            if self.popup:
+            if self.popup and self.popup.winfo_exists():
                 self.popup.destroy()
             self.identity = Identity(reset=True)
             self.detail.configure(text="已重置配对，请重新扫码。")
@@ -173,19 +181,25 @@ class Window:
         self.lan_status.configure(text=f"监听中 · {PORT}" if ip else "未开启")
         self.relay_status.configure(text="连接中" if relay else "未开启")
         self.state.configure(text="等待手机连接", fg=GOLD)
-        self.detail.configure(text="首次使用请显示配对码，已配对可直接在手机上连接。")
+        share = self.share.get()
+        if share:
+            if self.popup and self.popup.winfo_exists():
+                self.popup.destroy()
+            self.qr.configure(state="disabled")
+        self.detail.configure(text="已允许投屏。手机连接后点「投屏」。" if share else
+                              "首次使用请显示配对码，已配对可直接在手机上连接。")
         self.toggle.configure(text="停止接收", bg=RED)
-        for view in (self.lan_check, self.relay_check, self.ip, self.reset):
+        for view in (self.lan_check, self.relay_check, self.share_check, self.ip, self.reset):
             view.configure(state="disabled")
-        threading.Thread(target=self.worker, args=(ip, relay), daemon=False).start()
+        threading.Thread(target=self.worker, args=(ip, relay, share), daemon=False).start()
 
-    def worker(self, ip, relay):
+    def worker(self, ip, relay, share):
         def notify(key, value):
             self.messages.put((key, value))
         try:
             pointer = Pointer()
             try:
-                asyncio.run(Receiver(self.identity, pointer, notify).run(ip, relay, self.stop, unlocked))
+                asyncio.run(Receiver(self.identity, pointer, notify, share).run(ip, relay, self.stop, unlocked))
             finally:
                 pointer.close()
         except Exception as error:
@@ -204,8 +218,15 @@ class Window:
                     self.detail.configure(text="手机已断开，可从触摸板页面重新连接。")
                 self.state.configure(text="正在控制  ·  " + value if value else "等待手机连接",
                                      fg=GREEN if value else GOLD)
-                if value and self.popup:
+                if value and self.popup and self.popup.winfo_exists():
                     self.popup.destroy()
+            elif key == "projection":
+                if value:
+                    self.share_status.configure(text="正在共享", fg=GOLD)
+                    self.detail.configure(text="正在共享整个桌面。点「停止接收」立即结束。")
+                else:
+                    self.update_share_status()
+                    self.detail.configure(text="投屏已结束，手机仍可作为触摸板。")
             elif key in ("lan", "relay"):
                 widget = self.lan_status if key == "lan" else self.relay_status
                 widget.configure(text=value, fg=GREEN if value == "已就绪" else SOFT)
@@ -219,7 +240,9 @@ class Window:
                     self.detail.configure(text="已断开手机。可修改连接方式后重新开启。")
                 self.state.configure(text="已停止", fg=TEXT)
                 self.toggle.configure(text="开启接收", state="normal", bg=GOLD)
-                for view in (self.lan_check, self.relay_check, self.reset):
+                self.share.set(False)
+                self.update_share_status()
+                for view in (self.lan_check, self.relay_check, self.share_check, self.reset, self.qr):
                     view.configure(state="normal")
                 self.ip.configure(state="readonly")
                 for label in (self.lan_status, self.relay_status):

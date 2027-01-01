@@ -22,6 +22,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
+from projection import Projection
+
 PORT = 39761
 RELAY = "voice-lz.github.ren"
 PACKET = struct.Struct("!Bhhhh")
@@ -163,18 +165,24 @@ async def relay_pump(reader, writer, local_port):
 
 
 class Receiver:
-    def __init__(self, identity, pointer, notify):
+    def __init__(self, identity, pointer, notify, allow_screen=False):
         self.identity, self.pointer, self.notify = identity, pointer, notify
         self.active = None
         self.clients = set()
         self.stopping = False
         self.stop = None
+        self.allow_screen = allow_screen
+        self.unlocked = lambda: False
+
+    def can_share(self):
+        return self.allow_screen and not self.stopping and not (self.stop and self.stop.is_set())
 
     async def handle(self, reader, writer, route):
         if self.stopping or len(self.clients) >= 12:
             writer.close()
             return
         self.clients.add(writer)
+        screen = Projection(self, writer, route)
         try:
             hello = await asyncio.wait_for(reader.readexactly(68), 4)
             if not hmac.compare_digest(hello, b"RIP1" + self.identity.token.encode("ascii")):
@@ -194,9 +202,12 @@ class Receiver:
                             await asyncio.wait_for(writer.drain(), 0.3)
                         break
                     state, x, y, wheel, pan = PACKET.unpack(data)
-                    if state > 3 or max(abs(x), abs(y)) > 8192 or max(abs(wheel), abs(pan)) > 128:
+                    if state > 3:
+                        if not screen.accept(state, x, y, wheel, pan):
+                            break
+                    elif screen.stream or max(abs(x), abs(y)) > 8192 or max(abs(wheel), abs(pan)) > 128:
                         break
-                    if state or x or y or wheel or pan or self.pointer.buttons:
+                    elif state or x or y or wheel or pan or self.pointer.buttons:
                         self.pointer.apply(state, x, y, wheel, pan)
                     writer.write(b".")
                     await asyncio.wait_for(writer.drain(), 2)
@@ -204,6 +215,7 @@ class Receiver:
             pass
         finally:
             self.clients.discard(writer)
+            screen.end()
             if self.active is writer:
                 self.pointer.release()
                 self.active = None
@@ -230,6 +242,7 @@ class Receiver:
     async def run(self, ip, relay, stop, unlocked):
         listener = bridge = None
         self.stop = stop
+        self.unlocked = unlocked
         try:
             if ip:
                 try:

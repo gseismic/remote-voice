@@ -397,3 +397,6 @@
 
 - **2027-01-01 14:31** | [PLAN-063-linux-touchpad-fonts.md](PLAN-063-linux-touchpad-fonts.md) → [PLAN-063-linux-touchpad-fonts-OUTCOME.md](PLAN-063-linux-touchpad-fonts-OUTCOME.md)
   修复 Linux 接收器点阵字与桌面 DPI 不一致，安装专用系统 Tk 环境，验证实际字体和应用菜单。9 项测试通过，已在本机重新打开窗口并保持接收关闭。
+
+- **2027-01-01 15:40** | [PLAN-064-mirror.md](PLAN-064-mirror.md) → [PLAN-064-mirror-OUTCOME.md](PLAN-064-mirror-OUTCOME.md)
+  交付 Android 0.3.2 (8) 横竖屏选择与 Linux X11 投屏画板，支持单次接收授权、手指与仅笔模式。Android 17 项和 Linux 13 项通过。模拟器验证直连及服务器中转，Redmi 保留数据升级并实测隔离画布。未测实体主动笔。

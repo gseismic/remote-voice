@@ -31,12 +31,59 @@
             android:textStyle="bold" />
 
         <Button
+            android:id="@+id/pad_orientation"
+            style="@style/PadButton"
+            android:layout_width="56dp"
+            android:paddingHorizontal="0dp"
+            android:text="@string/pad_auto"
+            android:contentDescription="@string/pad_direction" />
+
+        <Button
+            android:id="@+id/pad_pen"
+            style="@style/PadButton"
+            android:layout_width="56dp"
+            android:paddingHorizontal="0dp"
+            android:text="@string/pad_any"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/pad_project"
+            style="@style/PadButton"
+            android:paddingHorizontal="6dp"
+            android:text="@string/pad_project"
+            android:textColor="@color/rv_amber"
+            android:visibility="gone" />
+
+        <Button
             android:id="@+id/pad_stop"
             style="@style/PadButton"
             android:text="@string/pad_stop"
             android:textColor="@color/rv_red"
             android:visibility="invisible" />
     </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/pad_screen"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#000000"
+        android:visibility="gone">
+
+        <com.remotevoice.app.MirrorSurface
+            android:id="@+id/pad_canvas"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@string/pad_canvas" />
+
+        <TextView
+            android:id="@+id/pad_wait"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:text="@string/pad_wait"
+            android:textColor="@color/rv_tx2"
+            android:textSize="15sp" />
+    </FrameLayout>
 
     <ScrollView
         android:id="@+id/pad_setup"

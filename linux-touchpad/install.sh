@@ -24,7 +24,7 @@ if os.environ.get("DISPLAY"):
     print("触摸板字体", family)
 PY
 install -d "$dest/remote-input" "$dest/applications"
-install -m 644 main.py pointer.py network.py "$dest/remote-input/"
+install -m 644 main.py pointer.py network.py projection.py "$dest/remote-input/"
 cat > "$dest/applications/remote-input.desktop" <<EOF
 [Desktop Entry]
 Type=Application

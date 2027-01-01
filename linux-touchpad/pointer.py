@@ -45,6 +45,18 @@ class Pointer:
         if self.buttons:
             self.apply(0, 0, 0, 0, 0)
 
+    def absolute(self, down, x, y, size):
+        root = self.display.screen().root
+        geometry = root.get_geometry()
+        if (geometry.width, geometry.height) != size:
+            self.release()
+            return
+        px = round(x * (geometry.width - 1) / 32767)
+        py = round(y * (geometry.height - 1) / 32767)
+        # 先定位笔尖，再按下或释放，避免从上一个光标位置划出连线。
+        xtest.fake_input(self.display, X.MotionNotify, 0, root=root.id, x=px, y=py)
+        self.apply(int(down), 0, 0, 0, 0)
+
     def close(self):
         self.release()
         self.display.close()

@@ -50,6 +50,7 @@ class TouchpadActivity : Activity() {
     private lateinit var controls: View
     private lateinit var stop: Button
     private lateinit var surface: TouchSurface
+    private lateinit var screen: PadScreen
     private lateinit var devices: LinearLayout
     private lateinit var pairing: View
     private val pairingSetup by lazy { PadSetup(this, prefs) }
@@ -62,7 +63,7 @@ class TouchpadActivity : Activity() {
     private lateinit var policy: Button
     private lateinit var bind: Button
     private val input = PadInput {
-        if (isResumedPage) {
+        if (isResumedPage && !screen.viewing) {
             if (online) network?.send(it) else mouse?.send(it)
         }
     }
@@ -99,6 +100,8 @@ class TouchpadActivity : Activity() {
         controls = findViewById(R.id.pad_controls)
         stop = findViewById(R.id.pad_stop)
         surface = findViewById(R.id.pad_surface)
+        screen = PadScreen(this, ::resetInput)
+        setupPadOrientation(prefs)
         devices = findViewById(R.id.pad_devices)
         pairing = findViewById(R.id.pad_pairing)
         findViewById<Button>(R.id.pad_back).setOnClickListener { finish() }
@@ -155,6 +158,7 @@ class TouchpadActivity : Activity() {
     }
 
     private fun resetInput() {
+        screen.lift()
         surface.clear()
         findViewById<Button>(R.id.pad_left).isPressed = false
         findViewById<Button>(R.id.pad_right).isPressed = false
@@ -183,6 +187,7 @@ class TouchpadActivity : Activity() {
     }
 
     override fun onPause() {
+        screen.stop()
         resetInput()
         surface.input = null
         isResumedPage = false
@@ -200,6 +205,7 @@ class TouchpadActivity : Activity() {
     }
 
     private fun finishSession(message: String? = null) {
+        screen.disconnect()
         candidates = emptyList()
         automaticBt = null
         online = false
@@ -300,6 +306,7 @@ class TouchpadActivity : Activity() {
         val connection = NetworkMouse(route, device, { session ->
             if (session === network) {
                 online = true
+                screen.connect(session)
                 setup.visibility = View.GONE
                 controls.visibility = View.VISIBLE
                 controls.keepScreenOn = true
@@ -309,14 +316,17 @@ class TouchpadActivity : Activity() {
             }
         }, { session, message, retry ->
             if (session === network) {
+                val wasViewing = screen.viewing
+                screen.disconnect()
                 online = false
                 network = null
                 surface.input = null
                 resetInput()
                 failures.add("${route.title} · $message")
-                if (retry) nextRoute() else finishSession(failures.joinToString("\n"))
+                if (wasViewing) failures.add("投屏已结束，请确认电脑已更新接收器后重新连接。")
+                if (retry && !wasViewing) nextRoute() else finishSession(failures.joinToString("\n"))
             }
-        })
+        }, screen::picture)
         network = connection
         connection.start()
     }
