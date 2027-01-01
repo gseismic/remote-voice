@@ -394,3 +394,6 @@
 
 - **2027-01-01 14:22** | [PLAN-062-linux-network-touchpad.md](PLAN-062-linux-network-touchpad.md) → [PLAN-062-linux-network-touchpad-OUTCOME.md](PLAN-062-linux-network-touchpad-OUTCOME.md)
   Android 0.3.1 (7) 增加三种固定路径、两种网络优先顺序及三路自动选择，安装 Linux X11 接收器。Redmi 同签名升级成功，局域网和公网中转均实测控制本机光标，双向回退通过。桌面点击拖动在隔离 X11 验证。Android 14 项、Linux 8 项和 Go 竞态测试通过。实体扫码、双指联测及跨运营商网络待验。
+
+- **2027-01-01 14:31** | [PLAN-063-linux-touchpad-fonts.md](PLAN-063-linux-touchpad-fonts.md) → [PLAN-063-linux-touchpad-fonts-OUTCOME.md](PLAN-063-linux-touchpad-fonts-OUTCOME.md)
+  修复 Linux 接收器点阵字与桌面 DPI 不一致，安装专用系统 Tk 环境，验证实际字体和应用菜单。9 项测试通过，已在本机重新打开窗口并保持接收关闭。

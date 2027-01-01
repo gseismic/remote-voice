@@ -3,15 +3,17 @@
 
 import argparse
 import asyncio
+from contextlib import closing
 import fcntl
 import os
 import queue
 import threading
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import font, messagebox, ttk
 
 from PIL import ImageTk
 import qrcode
+from Xlib import Xatom, display, error
 
 from network import HOME, PORT, Identity, Receiver, lan_addresses
 from pointer import Pointer, unlocked
@@ -20,9 +22,50 @@ BG, CARD, TEXT, SOFT = "#0e1116", "#1a212b", "#e6e9ee", "#aeb9c6"
 GOLD, GREEN, RED = "#f5b83d", "#54cf80", "#ff857e"
 
 
+def desktop_dpi(root):
+    """Tk 默认按物理尺寸估算字号，优先跟随桌面的 Xft 设置。"""
+    fallback = max(96, root.winfo_fpixels("1i"))
+    try:
+        with closing(display.Display(root.winfo_screen())) as connection:
+            resources = connection.screen().root.get_full_property(Xatom.RESOURCE_MANAGER, Xatom.STRING)
+    except (OSError, error.DisplayError, error.ConnectionClosedError):
+        return fallback
+    if resources:
+        for line in resources.value.splitlines():
+            name, _, value = line.partition(b":")
+            if name.strip() == b"Xft.dpi":
+                try:
+                    configured = float(value)
+                except ValueError:
+                    continue
+                if 72 <= configured <= 384:
+                    return configured
+    return fallback
+
+
+def configure_fonts(root):
+    root.tk.call("tk", "scaling", desktop_dpi(root) / 72)
+    available = set(font.families(root))
+    preferred = ("Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei",
+                 "WenQuanYi Zen Hei")
+    family = next((name for name in preferred if name in available), "sans-serif")
+    for name in ("TkDefaultFont", "TkTextFont", "TkMenuFont"):
+        font.nametofont(name, root=root).configure(family=family, size=11)
+    # 接收时地址框不可改，仍需足够的对比度来核对电脑地址。
+    style = ttk.Style(root)
+    style.theme_use("clam")
+    style.configure("TCombobox", padding=6, foreground=TEXT, background=CARD,
+                    arrowcolor=TEXT, bordercolor=SOFT, lightcolor=CARD, darkcolor=CARD)
+    style.map("TCombobox", fieldbackground=[("readonly", CARD), ("disabled", CARD)],
+              foreground=[("disabled", SOFT)], bordercolor=[("focus", GOLD)])
+    root.option_add("*TCombobox*Listbox.font", "TkTextFont")
+    return family
+
+
 class Window:
     def __init__(self, root, args):
         self.root = root
+        self.family = configure_fonts(root)
         self.identity = Identity()
         self.messages = queue.Queue()
         self.stop = None
@@ -43,18 +86,19 @@ class Window:
         self.info.pack(fill="x")
         self.state = self.label(self.info, "未开启", TEXT, 14, True)
         self.state.pack(anchor="w")
-        self.detail = self.label(self.info, "打开手机上的「触摸板」，扫码配对这台电脑。", SOFT, 10)
-        self.detail.configure(wraplength=390, justify="left")
+        self.detail = self.label(self.info, "打开手机上的「触摸板」，扫码配对这台电脑。", SOFT, 11)
+        self.detail.configure(wraplength="295p", justify="left")
         self.detail.pack(anchor="w", pady=(6, 0))
         ips = lan_addresses()
         self.address = tk.StringVar(value=args.ip or (ips[0] if ips else ""))
         self.lan = tk.BooleanVar(value=bool(self.address.get()) and not args.relay_only)
         self.relay = tk.BooleanVar(value=args.relay or args.relay_only)
         self.lan_check, self.lan_status = self.route("局域网直连", self.lan)
-        self.ip = ttk.Combobox(root, textvariable=self.address, values=ips, state="readonly", width=38)
+        self.ip = ttk.Combobox(root, textvariable=self.address, values=ips, state="readonly",
+                               font="TkTextFont", width=44)
         self.ip.pack(fill="x", padx=4, pady=(4, 0))
         self.relay_check, self.relay_status = self.route("允许服务器中转", self.relay)
-        self.label(root, "voice-lz.github.ren   ·   端到端 TLS", SOFT, 10).pack(anchor="w", padx=6)
+        self.label(root, "voice-lz.github.ren   ·   端到端 TLS", SOFT, 11).pack(anchor="w", padx=6)
         self.toggle = self.button(root, "开启接收", self.switch, GOLD, BG)
         self.toggle.pack(fill="x", pady=(22, 10))
         row = tk.Frame(root, bg=BG)
@@ -63,28 +107,30 @@ class Window:
         self.qr.pack(side="left", fill="x", expand=True, padx=(0, 6))
         self.reset = self.button(row, "重置配对", self.reset_pair, CARD, TEXT)
         self.reset.pack(side="left", fill="x", expand=True, padx=(6, 0))
-        self.label(root, "仅允许已配对手机控制指针。关闭窗口或锁屏后停止。", SOFT, 10).pack(pady=(16, 0))
+        self.label(root, "仅允许已配对手机控制指针。关闭窗口或锁屏后停止。", SOFT, 11).pack(pady=(16, 0))
         self.root.after(60, self.poll)
         if args.start:
             self.switch()
 
     def label(self, parent, text, color, size, bold=False):
         return tk.Label(parent, text=text, bg=parent["bg"], fg=color,
-                        font=("Noto Sans CJK SC", size, "bold" if bold else "normal"))
+                        font=(self.family, size, "bold" if bold else "normal"))
 
     def button(self, parent, text, command, bg, fg):
         return tk.Button(parent, text=text, command=command, relief="flat", bd=0, pady=9,
                          bg=bg, fg=fg, activebackground=SOFT, activeforeground=BG,
-                         font=("Noto Sans CJK SC", 11, "bold"), cursor="hand2")
+                         highlightbackground=BG, highlightcolor=GOLD,
+                         font=(self.family, 12, "bold"), cursor="hand2")
 
     def route(self, label, value):
         row = tk.Frame(self.root, bg=BG)
         row.pack(fill="x", pady=(14, 0))
         check = tk.Checkbutton(row, text=label, variable=value, bg=BG, fg=TEXT,
                                activebackground=BG, activeforeground=TEXT, selectcolor=CARD,
-                               disabledforeground=SOFT, font=("Noto Sans CJK SC", 11))
+                               highlightbackground=BG, highlightcolor=GOLD,
+                               disabledforeground=SOFT, font="TkDefaultFont")
         check.pack(side="left")
-        state = self.label(row, "未开启", SOFT, 10)
+        state = self.label(row, "未开启", SOFT, 11)
         state.pack(side="right")
         return check, state
 
@@ -100,7 +146,7 @@ class Window:
         qr.add_data(self.identity.pairing(self.address.get()))
         win.image = ImageTk.PhotoImage(qr.make_image().get_image())
         tk.Label(win, image=win.image, bg=BG).pack(pady=14)
-        self.label(win, "此码能授权控制本机，请勿转发。", GOLD, 10).pack()
+        self.label(win, "此码能授权控制本机，请勿转发。", GOLD, 11).pack()
         self.button(win, "关闭", win.destroy, CARD, TEXT).pack(fill="x", pady=(12, 0))
         win.after(120000, win.destroy)
 

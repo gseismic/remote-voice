@@ -4,17 +4,17 @@
 
 ## 安装
 
-在当前图形桌面的终端运行。需要 Python 3.10 或更新版本、Tk、`ip`、`loginctl` 和 XTEST。Debian / Ubuntu 中相关系统包为 `python3-venv`、`python3-tk`、`iproute2` 和 `systemd`。
+在当前图形桌面的终端运行。需要 Python 3.10 或更新版本、支持 Xft 的 Tk、中文字体、`ip`、`loginctl` 和 XTEST。Debian / Ubuntu 中相关系统包为 `python3-venv`、`python3-tk`、`fonts-noto-cjk`、`iproute2` 和 `systemd`。
 
 ```bash
 cd linux-touchpad
-python3 -m venv "$HOME/.local/share/remote-input-venv"
-source "$HOME/.local/share/remote-input-venv/bin/activate"
-python3 -m pip install -r requirements.txt
+venv="${XDG_DATA_HOME:-$HOME/.local/share}/remote-input-venv"
+/usr/bin/python3 -m venv "$venv"
+"$venv/bin/python3" -m pip install -r requirements.txt
 ./install.sh
 ```
 
-若当前环境已经装好依赖，只需执行 `./install.sh`。安装器将程序复制到用户数据目录下的 `remote-input/`，在应用菜单写入「Remote Input 触摸板」并记录当前 Python 的绝对路径。保留该 Python 环境。修改程序后关闭旧窗口，再运行安装脚本更新。开发时也可直接运行 `python3 main.py`。
+若当前环境已经装好依赖，只需执行 `./install.sh`。安装器优先使用上述专用环境，未创建时使用当前 Python。在图形桌面安装时会检查实际字体。程序复制到用户数据目录下的 `remote-input/`，应用菜单「Remote Input 触摸板」会记录解释器的绝对路径。保留该 Python 环境。修改程序后关闭旧窗口，再运行安装脚本更新。开发时也可直接运行 `"$venv/bin/python3" main.py`。
 
 ## 使用
 
@@ -28,6 +28,8 @@ python3 -m pip install -r requirements.txt
 
 ## 排障
 
+- **窗口中文看不清**。部分 Python 发行版的 Tk 会把中文字体替换为点阵字体 `fixed`。按上面的命令用系统 Python 创建专用环境，安装时核对输出的字体名称。关闭原窗口，再从应用菜单打开。无需重新扫码或调整全局缩放。
+
 - **局域网无法连接**。电脑可以接网线，手机接 Wi-Fi。确认两端可达，留意访客网络隔离、防火墙和多网卡。地址变化后重新打开窗口，选对地址并重新扫码。无需把端口暴露到公网。
 - **服务器一直重连**。检查两端网络、系统时间和 HTTPS 访问。中转使用项目现有 v4 服务，不沿用麦克风的自定义服务器设置。连接稳定时不会自动切回更高优先级路径。
 - **画面停在未开启**。确认当前登录的会话为已解锁 X11，且有 XTEST 扩展。Wayland 尚未适配。不要用 root 运行。应用菜单失效时检查安装使用的 Python 环境。
@@ -35,10 +37,11 @@ python3 -m pip install -r requirements.txt
 
 ## 开发验证
 
-从本目录运行 `python3 -m unittest -v`。若已安装 Xvfb 和 xauth，可用下面的命令在隔离显示器验证真实 XTEST 事件。请勿在用户桌面直接设置这个测试开关。
+从本目录运行 `python3 -m unittest -v`。若已安装 Xvfb 和 xauth，可在专用环境中使用隔离显示器验证窗口字体、配对弹窗布局和真实 XTEST 事件。请勿在用户桌面直接设置这个测试开关。
 
 ```bash
-REMOTE_INPUT_XVFB=1 xvfb-run -a python3 -m unittest -v
+venv="${XDG_DATA_HOME:-$HOME/.local/share}/remote-input-venv"
+REMOTE_INPUT_XVFB=1 xvfb-run -a "$venv/bin/python3" -m unittest -v
 ```
 
 [网络设计](../docs/design/touchpad-20270101-network.md) · [Android 手势](../android-app/README.md#手势) · [实测结果](../docs/dev/PLAN-062-linux-network-touchpad-OUTCOME.md)
