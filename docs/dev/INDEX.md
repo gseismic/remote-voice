@@ -403,3 +403,6 @@
 
 - **2027-01-01 16:16** | [PLAN-065-install-guide.md](PLAN-065-install-guide.md) → [PLAN-065-install-guide-OUTCOME.md](PLAN-065-install-guide-OUTCOME.md)
   新增[安装文件速查与使用指南](../INSTALL.md)，核对 APK、Linux 触摸板脚本和已安装入口、桌面语音包及中继产物。修正旧配对与升级步骤，区分同名不同内容的 DEB。本次仅更新文档。
+
+- **2027-01-01 16:43** | [PLAN-066-projection-orientation.md](PLAN-066-projection-orientation.md) → [PLAN-066-projection-orientation-OUTCOME.md](PLAN-066-projection-orientation-OUTCOME.md)
+  Android 0.3.3 (9) 支持投屏方向预选、投屏中切换和退出恢复。19 项单测通过，模拟器验证横竖屏定位、断线恢复和设置持久化。Redmi 已保留数据升级，投屏设为横屏，触摸板保留竖屏。

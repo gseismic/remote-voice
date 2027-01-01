@@ -4,11 +4,11 @@
 
 | 本机常用文件 | 位置 |
 |---|---|
-| 手机安装包 | `~/Downloads/Remote-Voice-0.3.2-8-android-debug.apk` |
+| 手机安装包 | `~/Downloads/Remote-Voice-0.3.3-9-android-debug.apk` |
 | Linux 触摸板安装脚本 | 仓库下的 [linux-touchpad/install.sh](linux-touchpad/install.sh)，首次安装先[准备依赖](linux-touchpad/README.md#安装) |
 | Linux 已安装入口 | `~/.local/share/applications/remote-input.desktop`，搜索「Remote Input 触摸板」或运行 `gtk-launch remote-input` |
 
-**Android 0.3.2 (8) 开发版新增方向选择和投屏画板**。在触摸板顶部点「自动」，选择跟随系统、横屏或竖屏。Linux X11 可通过局域网或服务器向手机共享整个桌面，支持在画面上用手指或触控笔点按、拖动和绘图。见[投屏步骤](android-app/README.md#投屏画板)。
+**Android 0.3.3 (9) 开发版可单独设置投屏方向**。在「触摸板」页点「投屏方向」→「横屏」，连接电脑后点「投屏」即可横看桌面。投屏时可在顶部切换方向，退出后恢复触摸板原来的方向。Linux X11 可通过局域网或服务器向手机共享整个桌面，支持用手指或触控笔点按、拖动和绘图。见[投屏步骤](android-app/README.md#投屏画板)。
 
 首次使用时，电脑打开 [Remote Input 触摸板](linux-touchpad/README.md)，选择接收方式并显示配对码。Android 9 及以上手机从「远程麦克风」首页进入「触摸板」→「扫码配对电脑」，选好连接方式后点「连接电脑」。控制时顶部会显示实际路径。屏幕共享需单独在电脑开启。
 

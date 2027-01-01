@@ -3,38 +3,13 @@ package com.remotevoice.app
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.SharedPreferences
-import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 
-/** 只控制触摸板 Activity 的方向。横竖两种锁定均允许用户翻转 180 度。 */
-internal fun Activity.setupPadOrientation(prefs: SharedPreferences) {
-    val button = findViewById<Button>(R.id.pad_orientation)
-    val labels = arrayOf("跟随系统", "横屏", "竖屏")
-    val modes = intArrayOf(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,
-        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT)
-    var selected = prefs.getInt("padOrientation", 0).coerceIn(labels.indices)
-    fun applyDirection() {
-        button.text = if (selected == 0) getString(R.string.pad_auto) else labels[selected]
-        button.contentDescription = getString(R.string.pad_direction) + " · " + labels[selected]
-        requestedOrientation = modes[selected]
-    }
-    button.setOnClickListener {
-        AlertDialog.Builder(this).setTitle(R.string.pad_direction)
-            .setSingleChoiceItems(labels, selected) { dialog, index ->
-                dialog.dismiss()
-                selected = index
-                prefs.edit().putInt("padOrientation", index).apply()
-                applyDirection()
-            }.setNegativeButton("取消", null).show()
-    }
-    applyDirection()
-}
-
 /** 只在网络会话内按需取帧。退出、重连和会话切换后绝不自动恢复共享。 */
-internal class PadScreen(private val page: Activity, private val resetInput: () -> Unit) {
+internal class PadScreen(private val page: Activity, prefs: SharedPreferences, private val resetInput: () -> Unit) {
     private val controls = page.findViewById<View>(R.id.pad_controls)
     private val panel = page.findViewById<View>(R.id.pad_screen)
     private val canvas = page.findViewById<MirrorSurface>(R.id.pad_canvas)
@@ -45,6 +20,7 @@ internal class PadScreen(private val page: Activity, private val resetInput: () 
     private var serial = 0
     var viewing = false
         private set
+    private val orientation = PadOrientation(page, prefs) { viewing }
     private val timeout = Runnable {
         if (viewing) showError("电脑画面更新超时，已返回触摸板。")
     }
@@ -84,6 +60,7 @@ internal class PadScreen(private val page: Activity, private val resetInput: () 
         serial = serial % 32767 + 1
         viewing = true
         page.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        orientation.refresh()
         controls.visibility = View.GONE
         panel.visibility = View.VISIBLE
         panel.keepScreenOn = true
@@ -118,6 +95,7 @@ internal class PadScreen(private val page: Activity, private val resetInput: () 
     fun lift() = canvas.lift()
 
     fun stop() {
+        orientation.dismiss()
         if (!viewing) return
         canvas.show(null)
         connection?.send(PadPacket(PadPacket.END))
@@ -129,5 +107,6 @@ internal class PadScreen(private val page: Activity, private val resetInput: () 
         pen.visibility = View.GONE
         project.setText(R.string.pad_project)
         page.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        orientation.refresh()
     }
 }

@@ -35,7 +35,7 @@
             style="@style/PadButton"
             android:layout_width="56dp"
             android:paddingHorizontal="0dp"
-            android:text="@string/pad_auto"
+            android:text="@string/pad_direction_short"
             android:contentDescription="@string/pad_direction" />
 
         <Button
@@ -142,6 +142,15 @@
                     style="@style/PadButton"
                     android:layout_width="match_parent"
                     android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/pad_projection_orientation"
+                    style="@style/PadButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_iconbtn"
+                    android:foreground="?android:attr/selectableItemBackground"
+                    android:text="@string/pad_projection_direction" />
 
                 <Button
                     android:id="@+id/pad_scan"

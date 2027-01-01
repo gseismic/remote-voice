@@ -8,7 +8,7 @@
 
 | 想做什么 | 这台 Linux 电脑上的文件 | 安装到哪里 |
 |---|---|---|
-| 手机使用触摸板、投屏画板或麦克风 | `~/Downloads/Remote-Voice-0.3.2-8-android-debug.apk` | Android 手机，应用名「远程麦克风」 |
+| 手机使用触摸板、投屏画板或麦克风 | `~/Downloads/Remote-Voice-0.3.3-9-android-debug.apk` | Android 手机，应用名「远程麦克风」 |
 | 用手机控制 Linux 或查看 Linux 桌面 | `~/macbook/pai-studio-agent/remote-voice/linux-touchpad/install.sh` | Linux X11，菜单名「Remote Input 触摸板」。脚本需与同目录源码一起使用 |
 | 把手机当作 Linux 麦克风 | `~/Downloads/Remote-Voice-PLAN-060.KTBHuZ/Remote-Voice-0.4.1-linux-amd64-debug.deb` | Debian / Ubuntu amd64，桌面应用「Remote Voice」 |
 | 把手机当作 Mac 麦克风 | `~/Downloads/Remote-Voice-0.4.1/Remote-Voice-Mac-0.4.1.zip` | 传到 Mac 后解压，将 `Remote Voice.app` 放入 `/Applications/` |
@@ -19,7 +19,7 @@
 
 ### 容易选错的文件
 
-- `~/Downloads/Remote-Voice-0.4.1/` 中的 `Remote-Voice-Android-0.2.2.apk` 是旧语音版。手机请选择上表 **0.3.2 (8)**。0.3.0 只有蓝牙触摸板，0.3.1 已有网络触摸板，投屏需要 0.3.2 及新版 Linux 接收器。
+- `~/Downloads/Remote-Voice-0.4.1/` 中的 `Remote-Voice-Android-0.2.2.apk` 是旧语音版。手机请选择上表 **0.3.3 (9)**。0.3.0 只有蓝牙触摸板，0.3.1 已有网络触摸板，0.3.2 开始支持 Linux 投屏，0.3.3 开始可单独设置投屏方向。已能投屏的 Linux 接收器可继续使用。
 - `~/Downloads/Remote-Voice-Linux-0.4.1-debug.BKD9is/` 里有一份同名旧 DEB。上表选用 `Remote-Voice-PLAN-060.KTBHuZ/` 下的版本，已核对[交付摘要](dev/PLAN-060-mixed-desktops-OUTCOME.md)和本机构建输出。
 - `android-app/app/build/outputs/apk/release/app-release-unsigned.apk` 是未签名产物，不能直接装到手机。本机现存的这份还是 0.2.0。
 
@@ -33,11 +33,11 @@
 
 ```bash
 adb devices
-adb -d install -r "$HOME/Downloads/Remote-Voice-0.3.2-8-android-debug.apk"
+adb -d install -r "$HOME/Downloads/Remote-Voice-0.3.3-9-android-debug.apk"
 adb -d shell dumpsys package com.remotevoice.app | grep -E 'versionName|versionCode'
 ```
 
-正常结果为 `Success`、`versionName=0.3.2`、`versionCode=8`。同签名覆盖可保留配对。遇到签名不一致时保留原应用，找回同签名的安装包。卸载或清除数据会丢失本地配对。安装完成后可拔掉 USB。
+正常结果为 `Success`、`versionName=0.3.3`、`versionCode=9`。同签名覆盖可保留配对。遇到签名不一致时保留原应用，找回同签名的安装包。卸载或清除数据会丢失本地配对。安装完成后可拔掉 USB。
 
 **从源码构建。** 按 [Android 构建环境](../android-app/BUILD.md) 准备 JDK 和 SDK。以下命令从仓库根目录运行。
 
@@ -91,7 +91,7 @@ data="${XDG_DATA_HOME:-$HOME/.local/share}"
 
 1. **首次配对**。电脑选「局域网直连」和手机可达的地址，先不勾「允许投屏至手机」，点「显示配对码」。手机从「触摸板」进入「扫码配对电脑」，核对名称和编号后保存。已配对可跳过。手机首页的「扫码配对」用于语音。
 2. **普通触摸板**。电脑点「开启接收」，手机选「仅局域网」并点「连接电脑」。绿色标题会显示实际路径。单指移动、轻点左击、双指滚动或轻点右击，双击后第二下按住可拖动。
-3. **投屏绘图**。若电脑正在接收，先点「停止接收」。勾选「允许投屏至手机」并重新开启接收。手机连接后点顶部方向按钮选「横屏」，再点「投屏」。在电脑绘图程序选好画笔后，可直接在手机画面上画。普通电容笔用「笔和手」，系统能识别主动笔时可选「仅笔」。当前模拟鼠标左键，不传压感或倾角。
+3. **投屏绘图**。若电脑正在接收，先点「停止接收」。勾选「允许投屏至手机」并重新开启接收。手机点「投屏方向」→「横屏」，再点「连接电脑」→「投屏」。投屏时点顶部「方向 ▾」「横屏 ▾」或「竖屏 ▾」可随时切换。退出后恢复触摸板方向。普通电容笔用「笔和手」，系统能识别主动笔时可选「仅笔」。当前模拟鼠标左键，不传压感或倾角。
 4. **结束**。手机点「触摸板」退出画面，点「断开」结束控制。电脑「停止接收」撤销本次投屏许可。共享覆盖整个 X11 桌面。允许投屏期间配对码按钮会禁用，需给新手机扫码时先停止接收。
 
 同一局域网内建议优先直连，电脑接网线、手机接 Wi-Fi 也可以。跨网时在电脑勾选「允许服务器中转」，手机选择允许中转的策略。要限制触摸板完全在本地工作，电脑关闭中转且手机选择「仅局域网」。[六种策略和蓝牙步骤](../android-app/README.md#网络触摸板) · [连接及投屏排障](../linux-touchpad/README.md#排障)

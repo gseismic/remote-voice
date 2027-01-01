@@ -1,6 +1,6 @@
 # Android App 编译与安装指南
 
-**本机可直接安装的文件**为 `~/Downloads/Remote-Voice-0.3.2-8-android-debug.apk`。已有安装包时见[手机安装与更新](../docs/INSTALL.md#安装或更新-android)。使用步骤见[手机端说明](README.md)。
+**本机可直接安装的文件**为 `~/Downloads/Remote-Voice-0.3.3-9-android-debug.apk`。已有安装包时见[手机安装与更新](../docs/INSTALL.md#安装或更新-android)。使用步骤见[手机端说明](README.md)。
 
 下文适用于从源码构建。当前版本由 [app/build.gradle.kts](app/build.gradle.kts) 定义。仓库根目录下的 [scripts/build-android.sh](../scripts/build-android.sh) 会进入 `android-app/` 运行 Gradle。构建输出和下载目录中的副本分别保存。
 
@@ -158,7 +158,7 @@ adb -d shell pm path com.remotevoice.app
 | 任务 | 电脑端 | 手机入口 |
 |---|---|---|
 | 触摸板 | Linux 的 Remote Input 触摸板显示配对码，扫码后点「开启接收」 | 「触摸板」→「扫码配对电脑」→「连接电脑」 |
-| 投屏画板 | 配对后停止接收，勾选「允许投屏至手机」，重新开启接收 | 连接电脑后点「投屏」，可选择横屏、竖屏或跟随系统 |
+| 投屏画板 | 配对后停止接收，勾选「允许投屏至手机」，重新开启接收 | 预选「投屏方向」，连接电脑后点「投屏」。投屏中也可切换，退出后恢复触摸板方向 |
 | 仅蓝牙 | 在系统蓝牙设置中将手机配为鼠标 | 「触摸板」→「连接方式」→「仅蓝牙」 |
 | 麦克风 | Remote Voice 允许远程语音并显示语音配对码 | 首页「扫码配对」，就绪后按住说话 |
 
@@ -173,9 +173,9 @@ adb -d shell pm path com.remotevoice.app
 | SDK 和 ADB | `~/Android/Sdk/` 和 `~/Android/Sdk/platform-tools/adb` |
 | SDK 路径声明 | 项目内 `local.properties` 或环境变量 `ANDROID_HOME` |
 | 调试 APK | 项目内 `app/build/outputs/apk/debug/app-debug.apk` |
-| 已核对的 0.3.2 (8) 副本 | `~/Downloads/Remote-Voice-0.3.2-8-android-debug.apk` |
+| 已核对的 0.3.3 (9) 副本 | `~/Downloads/Remote-Voice-0.3.3-9-android-debug.apk` |
 
-本次构建、安装和校验记录见 [PLAN-064](../docs/dev/PLAN-064-mirror-OUTCOME.md)。
+本次构建、安装和校验记录见 [PLAN-066](../docs/dev/PLAN-066-projection-orientation-OUTCOME.md)。
 
 ## 5. 常见问题排查
 

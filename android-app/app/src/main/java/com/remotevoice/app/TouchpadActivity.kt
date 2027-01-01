@@ -100,8 +100,7 @@ class TouchpadActivity : Activity() {
         controls = findViewById(R.id.pad_controls)
         stop = findViewById(R.id.pad_stop)
         surface = findViewById(R.id.pad_surface)
-        screen = PadScreen(this, ::resetInput)
-        setupPadOrientation(prefs)
+        screen = PadScreen(this, prefs, ::resetInput)
         devices = findViewById(R.id.pad_devices)
         pairing = findViewById(R.id.pad_pairing)
         findViewById<Button>(R.id.pad_back).setOnClickListener { finish() }
@@ -231,6 +230,7 @@ class TouchpadActivity : Activity() {
         val mode = pairingSetup.policy
         val btOnly = mode == PadPolicy.BLUETOOTH
         options.visibility = View.VISIBLE
+        findViewById<Button>(R.id.pad_projection_orientation).visibility = if (btOnly) View.GONE else View.VISIBLE
         policy.text = getString(R.string.pad_policy, mode.title)
         bind.visibility = if (mode == PadPolicy.AUTO && device != null) View.VISIBLE else View.GONE
         bind.text = pairingSetup.bluetooth?.let { "已关联蓝牙 · ${it.takeLast(8)}　修改" } ?: "未关联蓝牙，自动跳过　关联"

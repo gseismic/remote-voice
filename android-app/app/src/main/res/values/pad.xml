@@ -1,7 +1,10 @@
 <resources>
     <string name="pad_title">触摸板</string>
-    <string name="pad_direction">屏幕方向</string>
-    <string name="pad_auto">自动</string>
+    <string name="pad_direction">触摸板方向</string>
+    <string name="pad_projection_direction">投屏方向</string>
+    <string name="pad_projection_choice">投屏方向　%1$s ▾</string>
+    <string name="pad_direction_button">%1$s ▾</string>
+    <string name="pad_direction_short">方向</string>
     <string name="pad_project">投屏</string>
     <string name="pad_canvas">电脑画面，点按或划动绘图</string>
     <string name="pad_any">笔和手</string>
