@@ -370,3 +370,6 @@
 
 - **2027-01-01 07:35** | [PLAN-054-desktop-baseline.md](PLAN-054-desktop-baseline.md) → [PLAN-054-desktop-baseline-OUTCOME.md](PLAN-054-desktop-baseline-OUTCOME.md)
   摘要：建立跨平台桌面阶段 A 兼容基准，验证旧设置、授权、两种配对和音频时序。修复离桥迟到帧、配置写失败及 Linux 起播欠载。私有 PulseAudio 在实际周期 960 样本时 20 段回录全部通过，其他周期出现的 ALSA I/O 错误与实体 Mac 验收仍待跟进。
+
+- **2027-01-01 08:05** | [PLAN-055-mac-loopback.md](PLAN-055-mac-loopback.md) → [PLAN-055-mac-loopback-OUTCOME.md](PLAN-055-mac-loopback-OUTCOME.md)
+  实测已配对 Redmi、Mac 0.4.1 的音频、Fn、菜单、自动重连与电源断言。修复 512 周期起播和短欠载扩大，源码末版两模式各 500 帧逐样本通过。完整重复验收另行执行。

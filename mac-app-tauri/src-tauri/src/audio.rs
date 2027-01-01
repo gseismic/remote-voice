@@ -6,8 +6,15 @@ use thiserror::Error;
 
 const SAMPLE_RATE: u32 = 48_000;
 const MAX_QUEUE_SAMPLES: usize = SAMPLE_RATE as usize;
-/// Linux 的播放时钟与收帧时钟不同步，开始播放时留一帧余量。保留 Mac 现有时序。
-const STARTUP_SAMPLES: usize = if cfg!(target_os = "linux") { 960 } else { 0 };
+const FRAME_SAMPLES: usize = SAMPLE_RATE as usize / 50;
+/// BlackHole 实测一帧余量仍有欠载，增加到两帧。Pulse 保留原来的一帧。
+const STARTUP_SAMPLES: usize = if cfg!(target_os = "macos") {
+    2 * FRAME_SAMPLES
+} else if cfg!(target_os = "linux") {
+    FRAME_SAMPLES
+} else {
+    0
+};
 
 #[derive(Debug, Error, Clone)]
 pub enum AudioError {
@@ -39,6 +46,8 @@ struct QueueState {
     samples: VecDeque<i16>,
     /// 首帧到达后按回调请求的样本数倒计时，短按只有一帧也不需要等待下一帧。
     startup_remaining: usize,
+    /// 连续欠载达到一帧才重新预留，避免一次轻微晚到额外插入整段起播静音。
+    idle_samples: usize,
     #[cfg(test)]
     first_callback: Option<std::time::Instant>,
     /// 回录测试只计两次入队之间补入的静音，忽略正常的前导和尾随静音。
@@ -245,6 +254,7 @@ impl CpalSink {
         };
         if let Ok(mut queue) = self.queue.lock() {
             queue.startup_remaining = STARTUP_SAMPLES;
+            queue.idle_samples = 0;
         }
         if let Err(error) = stream.play() {
             return Err(self.remember_error(AudioError::Device(error.to_string())));
@@ -263,6 +273,7 @@ impl AudioSink for CpalSink {
         if let Ok(mut queue) = self.queue.lock() {
             queue.samples.clear();
             queue.startup_remaining = 0;
+            queue.idle_samples = 0;
         }
         if let Ok(mut stream) = self.stream.lock() {
             stream.take();
@@ -372,11 +383,13 @@ where
             .get_or_insert_with(std::time::Instant::now);
         queue.trailing_silence += shortage;
     }
-    if queue.samples.is_empty() || shortage > 0 {
-        // 只有回调真正欠载才重新预留。恰好消耗完的数据可能紧接下一帧。
-        queue.startup_remaining = STARTUP_SAMPLES;
-    } else {
+    if !queue.samples.is_empty() {
+        queue.idle_samples = 0;
         queue.startup_remaining -= lead;
+    }
+    queue.idle_samples = queue.idle_samples.saturating_add(shortage);
+    if queue.idle_samples >= FRAME_SAMPLES {
+        queue.startup_remaining = STARTUP_SAMPLES;
     }
     let (silence, output) = data.split_at_mut((lead * channels).min(data.len()));
     silence.fill(T::default());

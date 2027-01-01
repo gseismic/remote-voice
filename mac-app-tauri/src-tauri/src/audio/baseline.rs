@@ -132,3 +132,58 @@ fn one_frame_preroll_covers_a_late_packet_without_holding_short_taps() {
     fill_i16(&mut short, 1, &sink.queue);
     assert_eq!(short, [0; 1921]);
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn two_blackhole_callbacks_before_second_frame_keep_pcm_contiguous() {
+    // 在第一轮回调之前刚收到第一帧，接着连续两次取 512，第二帧到达时已请求 1024。
+    let queue = Arc::new(Mutex::new(QueueState::default()));
+    let mut buffer = [7; 512];
+    for _ in 0..2 {
+        for _ in 0..2 {
+            fill_i16(&mut buffer, 1, &queue);
+            assert_eq!(buffer, [0; 512]);
+        }
+        queue
+            .lock()
+            .unwrap()
+            .enqueue(&1_i16.to_le_bytes().repeat(960));
+        let mut out = Vec::new();
+        for callback in 0..8 {
+            if callback == 2 {
+                queue
+                    .lock()
+                    .unwrap()
+                    .enqueue(&2_i16.to_le_bytes().repeat(960));
+            }
+            fill_i16(&mut buffer, 1, &queue);
+            out.extend(buffer);
+        }
+        let start = STARTUP_SAMPLES;
+        assert!(start >= FRAME_SAMPLES);
+        assert!(out[..start].iter().all(|&n| n == 0));
+        assert_eq!(out[start..start + 960], [1; 960]);
+        assert_eq!(out[start + 960..start + 1920], [2; 960]);
+        assert!(out[start + 1920..].iter().all(|&n| n == 0));
+    }
+}
+
+#[test]
+fn a_small_underrun_is_not_a_new_utterance() {
+    // 第 337 帧的复现：缺 64 个样本时只补 64 个零，不额外等待新一轮预留。
+    let queue = Arc::new(Mutex::new(QueueState::default()));
+    queue
+        .lock()
+        .unwrap()
+        .enqueue(&1_i16.to_le_bytes().repeat(448));
+    let mut out = [0; 512];
+    fill_i16(&mut out, 1, &queue);
+    assert_eq!(out[..448], [1; 448]);
+    assert_eq!(out[448..], [0; 64]);
+    queue
+        .lock()
+        .unwrap()
+        .enqueue(&2_i16.to_le_bytes().repeat(960));
+    fill_i16(&mut out, 1, &queue);
+    assert_eq!(out, [2; 512]);
+}
