@@ -376,3 +376,6 @@
 
 - **2027-01-01 08:08** | [PLAN-056-desktop-capabilities.md](PLAN-056-desktop-capabilities.md) → [PLAN-056-desktop-capabilities-OUTCOME.md](PLAN-056-desktop-capabilities-OUTCOME.md)
   阶段 B 开始。新增能力快照、版本过滤、Fn 平台约束、真实电源状态和唯一名称匹配。Linux / Mac 库测试分别通过 48 / 49 项，前端构建通过。
+
+- **2027-01-01 08:20** | [PLAN-057-audio-routing.md](PLAN-057-audio-routing.md) → [PLAN-057-audio-routing-OUTCOME.md](PLAN-057-audio-routing-OUTCOME.md)
+  实施阶段 B 路由目录、稳定标识、工作线程、受控重试、实际电平和双击串行取消。实体 Mac 的 BlackHole 工作线程静音开停通过，新包完整回归待测。

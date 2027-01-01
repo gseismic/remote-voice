@@ -5,7 +5,7 @@
 //! - hold（默认）：按下时设置 Fn 修饰位，松开时清除；
 //! - double：按下/松开各模拟一次"双击 Fn"（对应系统听写快捷键），兜底方案。
 //!
-//! 非 macOS 平台全部空实现，保证 Linux 构建与测试可运行；
+//! 非 macOS 平台拒绝模拟按键，保证 Linux 构建与测试可运行；
 //! macOS 真机行为（含辅助功能权限）列入人工验证项。
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +47,8 @@ pub fn request_accessibility() {
 /// 线程安全注入器。hold 模式串行更新按键状态与事件，double 模式在线程中完成敲击。
 pub struct KeyInjector {
     pressed: std::sync::Mutex<bool>,
+    #[cfg(target_os = "macos")]
+    taps: std::sync::Arc<std::sync::Mutex<Taps>>,
 }
 
 impl Default for KeyInjector {
@@ -59,6 +61,8 @@ impl KeyInjector {
     pub fn new() -> Self {
         Self {
             pressed: std::sync::Mutex::new(false),
+            #[cfg(target_os = "macos")]
+            taps: Default::default(),
         }
     }
 
@@ -321,35 +325,89 @@ impl KeyInjector {
                 if !accessibility_trusted() {
                     return Err(Self::PERMISSION_HINT.to_string());
                 }
-                // 双击模拟耗时约 300ms，放独立线程避免阻塞 relay 事件循环；
-                // 权限已同步校验，线程内失败仅记录日志（下一条状态会重新触发）。
+                let mut taps = self.taps.lock().map_err(|_| "双击状态不可用")?;
+                // 同步保留至多一对等待中的开关；更快的成对切换互相抵消。
+                taps.pending = if taps.pending == 2 {
+                    1
+                } else {
+                    taps.pending + 1
+                };
+                if taps.running {
+                    return Ok(());
+                }
+                let generation = taps.generation;
+                let work = self.taps.clone();
                 std::thread::Builder::new()
-                    .name("dictation-tap".to_string())
-                    .spawn(move || {
-                        if let Err(error) = double_tap() {
-                            eprintln!("语音输入按键模拟失败: {error}");
-                        }
-                    })
-                    .map_err(|error| format!("无法启动按键模拟线程: {error}"))?;
+                    .name("dictation-tap".into())
+                    .spawn(move || run_taps(work, generation))
+                    .map_err(|e| {
+                        taps.pending = 0;
+                        format!("无法启动按键模拟线程: {e}")
+                    })?;
+                taps.running = true;
                 Ok(())
             }
         }
     }
 
     fn release_impl(&self) {
+        if let Ok(mut taps) = self.taps.lock() {
+            taps.generation += 1;
+            taps.running = false;
+            taps.pending = 0;
+            if taps.down && ffi::post_fn_key(false).is_ok() {
+                taps.down = false;
+            }
+        }
         let _ = self.set_hold(false, ffi::post_fn_key);
     }
 }
 
+/// 取消时递增代号，并在同一把锁内放下已发出的瞬时按键。
 #[cfg(target_os = "macos")]
-fn double_tap() -> Result<(), String> {
-    ffi::post_fn_key(true)?;
-    std::thread::sleep(std::time::Duration::from_millis(30));
-    ffi::post_fn_key(false)?;
-    std::thread::sleep(std::time::Duration::from_millis(120));
-    ffi::post_fn_key(true)?;
-    std::thread::sleep(std::time::Duration::from_millis(30));
-    ffi::post_fn_key(false)
+#[derive(Default)]
+struct Taps {
+    generation: u64,
+    pending: u8,
+    running: bool,
+    down: bool,
+}
+
+#[cfg(target_os = "macos")]
+fn run_taps(work: std::sync::Arc<std::sync::Mutex<Taps>>, generation: u64) {
+    loop {
+        {
+            let Ok(mut taps) = work.lock() else { return };
+            if taps.generation != generation {
+                return;
+            }
+            if taps.pending == 0 {
+                taps.running = false;
+                return;
+            }
+            taps.pending -= 1;
+        }
+        for (down, delay) in [(true, 30), (false, 120), (true, 30), (false, 120)] {
+            {
+                let Ok(mut taps) = work.lock() else { return };
+                if taps.generation != generation {
+                    return;
+                }
+                if let Err(error) = ffi::post_fn_key(down) {
+                    if taps.down && ffi::post_fn_key(false).is_ok() {
+                        taps.down = false;
+                    }
+                    taps.pending = 0;
+                    taps.running = false;
+                    eprintln!("语音输入按键模拟失败: {error}");
+                    return;
+                }
+                taps.down = down;
+            }
+            // 睡眠期间不持锁，断桥和换设备能立即取消后续按键。
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+        }
+    }
 }
 
 /// 安装物理 Fn 键监听（应用启动时调用一次）：悬空状态下按一次物理 Fn 即放下。

@@ -60,6 +60,7 @@ fn mac_snapshot_and_consent_survive_restart_and_settings_changes() {
             false,
             "double".into(),
             false,
+            None,
         )
         .unwrap()
     };
@@ -108,6 +109,7 @@ fn failed_settings_write_keeps_controller_and_snapshot_consistent() {
             true,
             "hold".into(),
             true,
+            None,
         )
         .unwrap_err();
     assert_eq!(error.code, "config-write");

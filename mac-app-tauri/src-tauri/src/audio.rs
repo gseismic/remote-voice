@@ -1,3 +1,5 @@
+pub(crate) mod desktop;
+pub(crate) mod routes;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, Stream};
 use std::collections::VecDeque;
@@ -20,6 +22,12 @@ const STARTUP_SAMPLES: usize = if cfg!(target_os = "macos") {
 pub enum AudioError {
     #[error("音频设备不可用: {0}")]
     Device(String),
+    #[error("{0}")]
+    Route(String),
+    #[error("{0}")]
+    Missing(String),
+    #[error("{0}")]
+    Ambiguous(String),
     #[error("音频帧格式错误")]
     InvalidFrame,
     #[error("音频输出格式不支持")]
@@ -39,6 +47,10 @@ pub trait AudioSink: Send + Sync {
     fn stop(&self);
     fn feed(&self, payload: &[u8]) -> Result<(), AudioError>;
     fn stats(&self) -> SinkStats;
+    /// 真实桌面设备由本地工作线程管理就绪与重试，网络侧不再驱动恢复。
+    fn manages_output(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Default)]
@@ -48,8 +60,11 @@ struct QueueState {
     startup_remaining: usize,
     /// 连续欠载达到一帧才重新预留，避免一次轻微晚到额外插入整段起播静音。
     idle_samples: usize,
-    #[cfg(test)]
+    /// 由输出回调更新时间戳，不能用 play() 返回成功代替实际就绪。
     first_callback: Option<std::time::Instant>,
+    last_callback: Option<std::time::Instant>,
+    /// 本轮统计期实际送到回调的单声道峰值。
+    peak: u16,
     /// 回录测试只计两次入队之间补入的静音，忽略正常的前导和尾随静音。
     #[cfg(test)]
     gap_samples: usize,
@@ -95,36 +110,35 @@ impl QueueState {
 
 /// cpal 输出实现。队列按单声道样本限制为约 1 秒，延迟不会无限增长。
 pub struct CpalSink {
-    device_name: String,
+    target: routes::Target,
     queue: Arc<Mutex<QueueState>>,
     stream: Mutex<Option<Stream>>,
     last_error: Arc<Mutex<Option<String>>>,
 }
 
 impl CpalSink {
+    #[cfg(test)]
     pub fn new(device_name: impl Into<String>) -> Self {
+        Self::for_target(routes::Target {
+            legacy: device_name.into(),
+            route: None,
+        })
+    }
+
+    fn for_target(target: routes::Target) -> Self {
         Self {
-            device_name: device_name.into(),
-            queue: Arc::new(Mutex::new(QueueState::default())),
+            target,
+            queue: Arc::new(Mutex::new(QueueState {
+                samples: VecDeque::with_capacity(MAX_QUEUE_SAMPLES),
+                ..QueueState::default()
+            })),
             stream: Mutex::new(None),
             last_error: Arc::new(Mutex::new(None)),
         }
     }
 
     fn build_stream(&self) -> Result<Stream, AudioError> {
-        let host = cpal::default_host();
-        let devices = host
-            .output_devices()
-            .map_err(|error| AudioError::Device(error.to_string()))?;
-        let device = legacy_output(
-            devices.filter_map(|device| {
-                let name = device.description().ok()?.name().to_owned();
-                Some((name, device))
-            }),
-            &self.device_name,
-            cfg!(target_os = "macos"),
-        )?;
-
+        let device = self.target.device()?;
         self.build_stream_on(&device, cpal::BufferSize::Default)
     }
 
@@ -353,15 +367,15 @@ fn legacy_output<T>(
 ) -> Result<T, AudioError> {
     let name = match name.trim() {
         "BlackHole" if mac => "BlackHole 2ch",
-        "" | "BlackHole" => return Err(AudioError::Device("请先选择虚拟输出设备".into())),
+        "" | "BlackHole" => return Err(AudioError::Route("请先选择虚拟输出设备".into())),
         value => value,
     };
     let mut matches = devices.filter(|(candidate, _)| candidate == name);
     let (_, device) = matches
         .next()
-        .ok_or_else(|| AudioError::Device(format!("未找到输出设备 {name}")))?;
+        .ok_or_else(|| AudioError::Missing(format!("未找到输出设备 {name}")))?;
     if matches.next().is_some() {
-        return Err(AudioError::Device(format!(
+        return Err(AudioError::Ambiguous(format!(
             "存在多个同名输出设备 {name}，请重新选择"
         )));
     }
@@ -404,11 +418,11 @@ where
     let requested = data.len().div_ceil(channels);
     let lead = queue.startup_remaining.min(requested);
     let shortage = (requested - lead).saturating_sub(queue.samples.len());
+    let now = std::time::Instant::now();
+    queue.first_callback.get_or_insert(now);
+    queue.last_callback = Some(now);
     #[cfg(test)]
     {
-        queue
-            .first_callback
-            .get_or_insert_with(std::time::Instant::now);
         queue.trailing_silence += shortage;
     }
     if !queue.samples.is_empty() {
@@ -423,6 +437,7 @@ where
     silence.fill(T::default());
     for frame in output.chunks_mut(channels) {
         let sample = queue.samples.pop_front().unwrap_or(0);
+        queue.peak = queue.peak.max(sample.unsigned_abs());
         let converted = convert(sample);
         for channel in frame {
             *channel = converted;

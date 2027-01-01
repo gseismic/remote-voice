@@ -735,7 +735,8 @@ impl RelayClient {
                 if payload == [protocol::PEER_ONLINE] && !*bridged {
                     *bridged = true;
                     match self.sink.start() {
-                        Ok(()) => self.report_audio_ready(),
+                        Ok(()) if !self.sink.manages_output() => self.report_audio_ready(),
+                        Ok(()) => {}
                         Err(error) => self.report_audio_failure(error),
                     }
                     (self.events)(RelayEvent::PeerOnline);
@@ -750,6 +751,11 @@ impl RelayClient {
                 Ok(())
             }
             protocol::FRAME_AUDIO if *bridged => {
+                if self.sink.manages_output() {
+                    // 本地音频线程统一计数和报告异步结果，不用一次入队成功清除设备错误。
+                    let _ = self.sink.feed(payload);
+                    return Ok(());
+                }
                 match self.sink.feed(payload) {
                     Ok(()) => self.clear_audio_error_if_needed(),
                     // 坏帧与设备故障无关，重建流无法修复它。

@@ -91,3 +91,11 @@ scripts/test-desktop-baseline.sh --blackhole   # macOS 唯一的 BlackHole 2ch�
 - Linux 需 `pulseaudio`、`pactl` 和 ALSA 的 Pulse 插件（Ubuntu 的 `libasound2-plugins`）。脚本在私有套接字上创建虚拟输出和重映射源，退出清理。测试流请求每周期 1440 个样本，以实际协商值为准。此路径只用于测试 CPAL，尚未交付 Linux 设备管理和安装包。
 - macOS 需安装 BlackHole 2ch 并支持 48 kHz 双声道，测试进程可能需要录音权限。缺设备、重名或格式不支持时测试失败，不使用系统默认麦克风或扬声器。此选项打开当前源码构建的测试流，已安装的 Remote Voice 保持原样。
 - 每种模式各发送 500 个 20 ms 帧，首帧早于按下，尾帧晚于松开。假设备逐样本比较。独立录音流核对左声道的 480000 个样本、首尾标记与静音，输出流首次回调耗时、本地发送到收帧及收帧到录音回调的 p95、末帧到静音的时间。波形仅驻留测试内存。时序定义和实测边界见 [PLAN-054 结果](../docs/dev/PLAN-054-desktop-baseline-OUTCOME.md)。
+
+### 开发版的设备选择与诊断
+
+开发版首次使用时，在「虚拟麦克风」选择 BlackHole 2ch，点击「使用此设备」确认，再在会议软件选择相同输入。授权远程语音和选设备是独立操作。旧版的唯一 BlackHole 2ch 可直接恢复。主动选择后记住系统标识，驱动重装改变标识时必须重选。其他手选输出可能直接外放，务必先确认用途。
+
+「刷新音频设备」只更新列表。「重试音频」只重开当前故障路由，不重新配对。切换期间丢弃旧帧，听写等松手再按。电平表示输出回调实际消费的样本，会议软件能否录到还要看输入选择。
+
+在空闲 Mac 上可从 `mac-app-tauri/src-tauri` 执行 `cargo test --locked --lib audio::desktop::blackhole_worker_silent_start_stop -- --exact --ignored`。该项通过正式工作线程连续打开和停止两次，只写静音。上面的合成回录基准单独验证波形。

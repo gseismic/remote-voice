@@ -76,7 +76,7 @@
             <div class="panel-heading">
               <div>
                 <p class="eyebrow">AUDIO OUTPUT</p>
-                <h2 id="audio-title">音频输出</h2>
+                <h2 id="audio-title">虚拟麦克风</h2>
               </div>
               <div class="panel-actions">
                 <button class="icon-button" id="refresh-audio" title="刷新音频设备" aria-label="刷新音频设备">
@@ -85,12 +85,15 @@
               </div>
             </div>
             <label class="field">
-              <span>输出设备</span>
+              <span>写入设备</span>
               <select id="audio-device"></select>
             </label>
-            <div class="meter" id="meter" aria-hidden="true">
-              <i style="--h:52%"></i><i style="--h:78%"></i><i style="--h:34%"></i><i style="--h:88%"></i><i style="--h:60%"></i><i style="--h:95%"></i><i style="--h:42%"></i><i style="--h:70%"></i><i style="--h:30%"></i><i style="--h:64%"></i><i style="--h:80%"></i><i style="--h:38%"></i>
+            <div class="route-actions">
+              <button class="text-button" id="apply-audio" disabled>使用此设备</button>
+              <button class="text-button" id="retry-audio" hidden>重试音频</button>
             </div>
+            <p id="audio-input" class="field-hint"></p>
+            <div class="meter" id="meter" aria-hidden="true"><i></i></div>
             <div class="audiost-row">
               <p class="audiost" id="audiost">等待手机上线</p>
               <button class="text-button" id="release-fn" title="手动放下模拟的 Fn 键（断线兜底）" hidden>
@@ -122,9 +125,9 @@
           <ol class="event-list" id="event-list"></ol>
           <p class="empty-state" id="empty-events">暂无事件</p>
           <div class="activity-metrics" aria-live="polite">
-            <span><strong id="audio-frames">0</strong> 音频帧</span>
+            <span><strong id="audio-frames">0</strong> 收帧</span>
             <span><strong id="audio-bytes">0 B</strong> 已入队</span>
-            <span><strong id="dropped-frames">0</strong> 次溢出</span>
+            <span><strong id="dropped-frames">0</strong> 丢弃</span>
           </div>
         </section>
       </main>

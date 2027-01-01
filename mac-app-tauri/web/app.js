@@ -44,6 +44,7 @@ const fallbackState = {
   fn_accessibility_granted: true,
   fn_held: false,
   peer_name: "",
+  audio: { state: "idle", peak: 0 },
   audio_frames: 0,
   audio_bytes: 0,
   dropped_audio_frames: 0,
@@ -54,7 +55,8 @@ const fallbackState = {
 let state = fallbackState;
 let renderStarted = false;
 let toastTimer = null;
-let audioDevices = [];
+let catalog = { catalog_revision: 0, routes: [] };
+let applyingRoute = false;
 let editingSettings = false;
 // 连接按钮图标/文案只随「已连接与否」变化；桥接期间 app-state 约 2Hz 到达，
 // 状态未变时跳过重建与全文档 SVG 图标重建，避免无谓的前端开销（PLAN-020）
@@ -62,7 +64,7 @@ let lastConnectIconState = null;
 // 高频 app-state（音频统计等）只更新文本；列表/下拉/告警只在相关字段变化时重建
 // （PLAN-021：音频输出失败时曾出现按帧重复推送，前端不应每事件重建 DOM）
 let lastEventsSignature = null;
-let lastAudioOptionsSignature = null;
+
 let lastAudioAlertText = null;
 let lastMeterHtml = null;
 // 「显示密码」是显式动作：显示后保持，直到状态/密码变化或再次点按
@@ -126,18 +128,73 @@ function setText(element, value) {
   if (element.textContent !== text) element.textContent = text;
 }
 
+function selectedRoute() {
+  return catalog.routes.find((route) => route.id === $("audio-device").value);
+}
+
+function updateRouteButton() {
+  const route = selectedRoute();
+  $("apply-audio").disabled = applyingRoute || !route?.available || route.current;
+}
+
 function renderAudioOptions() {
   const select = $("audio-device");
-  const current = state.audio_device || "";
-  const values = [...new Set([current, ...audioDevices].filter(Boolean))];
-  const signature = `${current}\u0000${values.join("\u0000")}`;
-  if (signature === lastAudioOptionsSignature) return;
-  lastAudioOptionsSignature = signature;
+  const current = catalog.routes.find((r) => r.current);
   select.replaceChildren();
-  // 没有已确认的输出时不能让浏览器自动选中第一台设备。
-  if (!current) select.add(new Option(values.length ? "请选择虚拟输出设备" : "暂无可用设备", ""));
-  values.forEach((value) => select.add(new Option(value, value)));
-  select.value = current;
+  if (!current) {
+    const hint = catalog.routes.length ? "请选择写入设备" : "暂无可用设备";
+    select.add(new Option(hint, ""));
+  }
+  for (const route of catalog.routes) {
+    const label = route.kind === "recommended" ? route.label + "（推荐）" : route.label;
+    const option = new Option(label, route.id);
+    option.disabled = !route.available;
+    select.add(option);
+  }
+  select.value = current?.id || "";
+  updateRouteButton();
+  renderRouteStatus();
+}
+
+function renderRouteStatus() {
+  const audio = state.audio;
+  const current = catalog.routes.find((r) => r.current);
+  const input = audio.input_label || current?.input_label;
+  const output = audio.output_label || current?.label;
+  const guidance = input ? "会议软件请选择 " + input : "请在目标应用确认输入";
+  setText($("audio-input"), output ? "写入 " + output + " · " + guidance : "选择设备后点击“使用此设备”");
+  $("retry-audio").hidden = !["blocked", "retrying"].includes(audio.state);
+}
+
+async function applyRoute() {
+  const route = selectedRoute();
+  if (!route?.available || applyingRoute || route.current) return;
+  const warning = route.needs_confirmation ? "该设备可能直接外放手机声音。" : "";
+  const message = warning + "更换设备会中断本次输出，之后的声音将转到“" + route.label + "”。确认使用？";
+  if (!window.confirm(message)) return;
+  applyingRoute = true;
+  updateRouteButton();
+  try {
+    // 音频独立提交。后端也按 audio_only 保留自己的最新连接与听写设置。
+    const next = await call("save_settings", {
+      server: state.server, name: state.name, audioDevice: state.audio_device,
+      dictationEnabled: state.dictation_enabled, dictationMode: state.dictation_mode,
+      autoReconnect: state.auto_reconnect,
+      audioSelection: {
+        kind: route.kind, id: route.id, catalog_revision: catalog.catalog_revision,
+        confirmed: true, audio_only: true,
+      },
+    });
+    render(next);
+    await refreshAudioDevices(true);
+    showToast("已保存写入设备");
+  } catch (error) {
+    if (error?.code === "catalog_changed") await refreshAudioDevices(true);
+    showToast(commandError(error), "error");
+  } finally {
+    applyingRoute = false;
+    updateRouteButton();
+  }
 }
 
 function renderEvents() {
@@ -221,21 +278,27 @@ function renderCapabilities() {
   setText(alert, warnings.join("。"));
 }
 
-/** 仅表示手机按住状态，不能据此判断目标应用已录到声音。 */
+/** 区分本机输出、手机按住和已收到音频。 */
 function renderAudioMeter(status) {
   const meter = $("meter");
-  const live = status === "bridged" && !state.audio_error;
+  const live = status === "bridged" && state.audio.state === "ready";
   const fnHeld = supportsFn() && state.fn_held;
   $("fn-accessibility-hint").hidden = !supportsFn() || !state.dictation_enabled || state.fn_accessibility_granted;
-  meter.classList.toggle("off", !live || !state.talking);
+  const peak = live ? Math.min(1, Math.max(0, state.audio.peak / 32768)) : 0;
+  meter.style.setProperty("--peak", String(Math.sqrt(peak)));
   let meterHtml;
   if (state.audio_error) {
-    meterHtml = "音频输出异常（详见下方提示）";
-  } else if (status === "bridged" && state.talking) {
-    const overflows = Number(state.dropped_audio_frames || 0).toLocaleString("zh-CN");
-    meterHtml = `手机已按住${fnHeld ? " · <b>模拟 Fn</b>" : ""} · <b>队列溢出 ${overflows} 次</b>`;
+    meterHtml = state.audio.state === "retrying" ? "设备异常，正在重试" : "请检查写入设备";
+  } else if (state.audio.state === "preparing") {
+    meterHtml = "正在准备音频输出";
+  } else if (live && state.talking) {
+    const drops = Number(state.audio.dropped_frames || 0).toLocaleString("zh-CN");
+    const activity = state.audio.recent_pcm ? "正在接收音频" : "手机已按住，等待音频";
+    meterHtml = activity + (fnHeld ? " · <b>模拟 Fn</b>" : "") + " · 丢弃 " + drops + " 帧";
+  } else if (live) {
+    meterHtml = "音频可用 · 按住手机按钮开始说话";
   } else if (status === "bridged") {
-    meterHtml = "手机已连接 · 按住手机按钮开始说话";
+    meterHtml = "手机已连接，等待音频设备";
   } else if (statusIsConnected(status)) {
     meterHtml = "等待手机上线";
   } else {
@@ -315,7 +378,7 @@ function render(next) {
   if (personal) setText($("relay-detail"), "默认中继 · 无需手动配置");
   renderCapabilities();
   renderAudioMeter(status);
-  renderAudioOptions();
+  renderRouteStatus();
   renderAudioAlert();
   renderEvents();
   renderConnectButton();
@@ -324,9 +387,9 @@ function render(next) {
 
 /** 音频统计是最高频字段，只走轻量文本更新 */
 function renderCounters() {
-  setText($("audio-frames"), Number(state.audio_frames || 0).toLocaleString("zh-CN"));
+  setText($("audio-frames"), Number(state.audio.received_frames ?? state.audio_frames ?? 0).toLocaleString("zh-CN"));
   setText($("audio-bytes"), formatBytes(Number(state.audio_bytes || 0)));
-  setText($("dropped-frames"), Number(state.dropped_audio_frames || 0).toLocaleString("zh-CN"));
+  setText($("dropped-frames"), Number(state.audio.dropped_frames ?? state.dropped_audio_frames ?? 0).toLocaleString("zh-CN"));
 }
 
 function renderAudioAlert() {
@@ -340,12 +403,13 @@ function renderAudioAlert() {
 
 async function refreshAudioDevices(quiet = false) {
   try {
-    audioDevices = await call("list_audio_devices");
+    const next = await call("list_audio_routes");
+    if (next.catalog_revision < catalog.catalog_revision) return;
+    catalog = next;
     renderAudioOptions();
-    if (!quiet) showToast(`已发现 ${audioDevices.length} 个输出设备`);
+    if (!quiet) showToast(`已发现 ${catalog.routes.length} 个输出设备`);
   } catch (error) {
-    renderAudioOptions();
-    if (!quiet) showToast(commandError(error), "error");
+    showToast(commandError(error), "error");
   }
 }
 
@@ -528,7 +592,7 @@ function readSettings() {
   return {
     server: $("server").value.trim(),
     name: $("device-name").value.trim(),
-    audioDevice: $("audio-device").value.trim(),
+    audioDevice: state.audio_device,
     dictationEnabled: supportsFn() ? $("dictation-enabled").checked : state.dictation_enabled,
     dictationMode: supportsFn() ? $("dictation-mode").value : state.dictation_mode,
     autoReconnect: $("auto-reconnect").checked,
@@ -643,6 +707,9 @@ function bindEvents() {
     }, "已重新信任服务器，正在连接"));
   $("cert-dismiss").addEventListener("click", () =>
     runAction(() => call("disconnect"), null));
+  $("audio-device").addEventListener("change", updateRouteButton);
+  $("apply-audio").addEventListener("click", applyRoute);
+  $("retry-audio").addEventListener("click", () => runAction(() => call("retry_audio"), null));
   $("refresh-audio").addEventListener("click", () => refreshAudioDevices(false));
   $("clear-history").addEventListener("click", () =>
     runAction(() => call("clear_history"), "事件已清空"));

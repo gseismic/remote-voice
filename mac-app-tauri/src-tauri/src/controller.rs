@@ -1,11 +1,13 @@
-use crate::audio::{self, AudioSink, CpalSink, SinkStats};
+use crate::audio::desktop::{AudioState, DesktopSink};
+use crate::audio::routes::{self, Catalog, Selection, Target};
+use crate::audio::{self, AudioSink, SinkStats};
 use crate::config::{self, AppConfig};
 use crate::history::{self, HistoryEntry};
 use crate::identity;
-use crate::pairing::Pairing;
 use crate::keyinject::{
     accessibility_trusted, install_fn_release_tap, request_accessibility, InjectMode, KeyInjector,
 };
+use crate::pairing::Pairing;
 use crate::power::{status_keeps_awake, IdleSleepGuard};
 use crate::relay::{Registration, RelayClient, RelayClientOptions, RelayEvent};
 use crate::secrets;
@@ -106,6 +108,9 @@ pub struct AppState {
     /// 由手机 TALK 帧驱动，手动放下 Fn 不会结束手机传音。
     pub talking: bool,
     pub fn_held: bool,
+    /// 只有本次按住确实启动了双击操作，松手时才能触发第二次。
+    #[serde(skip)]
+    double_started: bool,
     pub dictation_enabled: bool,
     pub dictation_mode: String,
     pub fn_accessibility_granted: bool,
@@ -113,6 +118,8 @@ pub struct AppState {
     pub audio_bytes: u64,
     pub dropped_audio_frames: u64,
     pub audio_error: String,
+    /// 本机输出状态独立于中继、手机按住与本地 Fn。
+    pub audio: AudioState,
     pub events: Vec<UiEvent>,
 }
 
@@ -134,6 +141,7 @@ impl AppState {
             peer_name: String::new(),
             talking: false,
             fn_held: false,
+            double_started: false,
             dictation_enabled: config.dictation_enabled,
             dictation_mode: config.dictation_mode.clone(),
             fn_accessibility_granted: accessibility_trusted(),
@@ -141,6 +149,7 @@ impl AppState {
             audio_bytes: 0,
             dropped_audio_frames: 0,
             audio_error: String::new(),
+            audio: AudioState::default(),
             events: Vec::new(),
         }
     }
@@ -157,7 +166,10 @@ impl AppState {
         let mode = InjectMode::parse(&self.dictation_mode);
         let retry_release = !on && mode == InjectMode::Hold && self.fn_held;
         (self.dictation_enabled
-            && self.capabilities.dictation_modes.contains(&self.dictation_mode.as_str())
+            && self
+                .capabilities
+                .dictation_modes
+                .contains(&self.dictation_mode.as_str())
             && (changed || retry_release))
             .then_some(mode)
     }
@@ -173,6 +185,10 @@ pub struct AppController {
     history_lock: Mutex<()>,
     lifecycle_lock: Mutex<()>,
     client: Mutex<Option<Arc<RelayClient>>>,
+    /// 每条连接独占实际音频入口，旧线程不能更新新入口的快照。
+    audio: Mutex<Option<Arc<DesktopSink>>>,
+    /// 只保留最近一次只读枚举，切换时再次校验。
+    catalog: Mutex<Catalog>,
     thread: Mutex<Option<JoinHandle<()>>>,
     app: Mutex<Option<AppHandle>>,
     /// 中继连接活跃期间持有，阻止系统空闲休眠（允许显示器休眠）
@@ -211,6 +227,8 @@ impl AppController {
             history_lock: Mutex::new(()),
             lifecycle_lock: Mutex::new(()),
             client: Mutex::new(None),
+            audio: Mutex::new(None),
+            catalog: Mutex::new(Catalog::default()),
             thread: Mutex::new(None),
             app: Mutex::new(None),
             idle_sleep_guard: Mutex::new(None),
@@ -250,7 +268,9 @@ impl AppController {
     }
 
     fn persist_permission(&self, allowed: bool) -> Result<(), CommandError> {
-        let mut config = self.config.lock()
+        let mut config = self
+            .config
+            .lock()
             .map_err(|_| CommandError::new("config-lock", "配置状态锁已损坏"))?;
         let mut next = config.clone();
         next.remote_allowed = allowed;
@@ -291,7 +311,9 @@ impl AppController {
         } else {
             let device = identity::load_or_create()
                 .map_err(|error| CommandError::new("device-identity", error.to_string()))?;
-            let hash = self.password_hash.lock()
+            let hash = self
+                .password_hash
+                .lock()
                 .map_err(|_| CommandError::new("state-lock", "服务器密码状态锁已损坏"))?
                 .clone();
             (device.device_id, device.device_key, hash)
@@ -309,7 +331,19 @@ impl AppController {
             },
             password_hash,
         };
-        let sink: Arc<dyn AudioSink> = Arc::new(CpalSink::new(state.audio_device.clone()));
+        let owner = Arc::downgrade(self);
+        let output = DesktopSink::spawn(audio_target(&config), move || {
+            if let Some(controller) = owner.upgrade() {
+                controller.refresh_audio();
+            }
+        })
+        .map_err(|error| CommandError::new("audio-thread", error.to_string()))?;
+        let output = Arc::new(output);
+        let sink: Arc<dyn AudioSink> = output.clone();
+        *self
+            .audio
+            .lock()
+            .map_err(|_| CommandError::new("audio-lock", "音频状态锁已损坏"))? = Some(output);
         let weak = Arc::downgrade(self);
         let events = Arc::new(move |event: RelayEvent| {
             if let Some(controller) = weak.upgrade() {
@@ -343,12 +377,15 @@ impl AppController {
             state.detail = config.server.clone();
             state.fatal_code.clear();
             state.audio_error.clear();
+            state.audio = AudioState::default();
             state.peer_name.clear();
             state.talking = false;
+            state.double_started = false;
             state.audio_frames = 0;
             state.audio_bytes = 0;
             state.dropped_audio_frames = 0;
         });
+        self.refresh_audio();
         *self
             .client
             .lock()
@@ -368,7 +405,9 @@ impl AppController {
     }
 
     pub fn disconnect(&self) -> Result<(), CommandError> {
-        let _lifecycle_guard = self.lifecycle_lock.lock()
+        let _lifecycle_guard = self
+            .lifecycle_lock
+            .lock()
             .map_err(|_| CommandError::new("lifecycle-lock", "连接生命周期锁已损坏"))?;
         self.stop_inner();
         if self.snapshot()?.personal {
@@ -385,12 +424,17 @@ impl AppController {
             state.detail.clear();
             state.fatal_code.clear();
             state.talking = false;
+            state.double_started = false;
             state.peer_name.clear();
             state.fatal_code.clear();
         });
     }
 
     fn stop_client(&self) {
+        let audio = self.audio.lock().ok().and_then(|mut slot| slot.take());
+        if let Some(output) = &audio {
+            output.close();
+        }
         if let Ok(mut client) = self.client.lock() {
             if let Some(client) = client.take() {
                 client.stop();
@@ -401,6 +445,11 @@ impl AppController {
                 let _ = thread.join();
             }
         }
+        if let Some((status, error, stats)) = audio.as_ref().and_then(|a| a.snapshot()) {
+            self.update_state(|s| apply_output(s, status, error, stats));
+        }
+        // 不在音频入口锁或快照锁内等待工作线程退出。
+        drop(audio);
     }
 
     fn shutdown(&self) {
@@ -420,7 +469,11 @@ impl AppController {
             return;
         };
         // 取得电源锁后再读取当前状态，过期通知不能重新申请已释放的断言。
-        let Ok(want) = self.state.lock().map(|state| status_keeps_awake(&state.status)) else {
+        let Ok(want) = self
+            .state
+            .lock()
+            .map(|state| status_keeps_awake(&state.status))
+        else {
             return;
         };
         if want && guard.is_none() {
@@ -460,6 +513,7 @@ impl AppController {
         dictation_enabled: bool,
         dictation_mode: String,
         auto_reconnect: bool,
+        audio_selection: Option<Selection>,
     ) -> Result<AppState, CommandError> {
         config::parse_server(&server)
             .map_err(|error| CommandError::new("invalid-server", error.to_string()))?;
@@ -469,8 +523,9 @@ impl AppController {
                 "设备名不能超过 128 个字符",
             ));
         }
-        if (cfg!(target_os = "macos") && audio_device.trim().is_empty())
-            || audio_device.chars().count() > 128
+        if audio_selection.is_none()
+            && ((cfg!(target_os = "macos") && audio_device.trim().is_empty())
+                || audio_device.chars().count() > 128)
         {
             return Err(CommandError::new("invalid-audio-device", "音频设备名无效"));
         }
@@ -489,16 +544,62 @@ impl AppController {
             current_state.status.as_str(),
             "connecting" | "registered" | "bridged" | "reconnecting"
         );
-        let server = server.trim().to_string();
-        let name = name.trim().to_string();
-        let audio_device = audio_device.trim().to_string();
-        // 隐藏的偏好不能被旧页面提交的默认值覆盖。
-        let (dictation_enabled, dictation_mode) = if current_state.capabilities.dictation_modes.is_empty() {
-            (current_state.dictation_enabled, current_state.dictation_mode.clone())
+        let audio_only = audio_selection.as_ref().is_some_and(|s| s.audio_only);
+        let (server, name, auto_reconnect) = if audio_only {
+            (
+                current_state.server.clone(),
+                current_state.name.clone(),
+                current_state.auto_reconnect,
+            )
         } else {
-            (dictation_enabled, dictation_mode)
+            (
+                server.trim().to_owned(),
+                name.trim().to_owned(),
+                auto_reconnect,
+            )
         };
-        {
+        let connection_changed = server != current_state.server
+            || name != current_state.name
+            || auto_reconnect != current_state.auto_reconnect;
+        let selection = if let Some(selection) = audio_selection {
+            let devices = probe_routes()?;
+            let talking = self.snapshot()?.talking;
+            let catalog = self
+                .catalog
+                .lock()
+                .map_err(|_| CommandError::new("catalog-lock", "设备目录不可用"))?;
+            let route = catalog
+                .resolve(&selection, &devices, talking)
+                .map_err(|code| {
+                    CommandError::new(
+                        code,
+                        if code == "catalog_changed" {
+                            "设备列表已变化，请重新选择"
+                        } else {
+                            "更换设备需确认，当前声音可能转到新设备"
+                        },
+                    )
+                })?;
+            Some(route)
+        } else {
+            None
+        };
+        let audio_device = selection
+            .as_ref()
+            .map(|r| r.display_name.clone())
+            .unwrap_or_else(|| audio_device.trim().to_owned());
+        let (dictation_enabled, dictation_mode) =
+            if audio_only || current_state.capabilities.dictation_modes.is_empty() {
+                (
+                    current_state.dictation_enabled,
+                    current_state.dictation_mode.clone(),
+                )
+            } else {
+                (dictation_enabled, dictation_mode)
+            };
+        let dictation_changed = dictation_enabled != current_state.dictation_enabled
+            || dictation_mode != current_state.dictation_mode;
+        let change = {
             let mut config = self
                 .config
                 .lock()
@@ -509,13 +610,32 @@ impl AppController {
             }
             next.server = server.clone();
             next.name = name.clone();
+            if let Some(route) = selection {
+                next.audio_route = Some(
+                    serde_json::to_value(route)
+                        .map_err(|e| CommandError::new("invalid-route", e.to_string()))?,
+                );
+            } else if config.audio_device != audio_device && config.audio_route.is_some() {
+                return Err(CommandError::new(
+                    "catalog_changed",
+                    "请从设备目录选择新路由",
+                ));
+            }
             next.audio_device = audio_device.clone();
+            let change =
+                (audio_target(&next) != audio_target(&config)).then(|| audio_target(&next));
             next.auto_reconnect = auto_reconnect;
             next.dictation_enabled = dictation_enabled;
             next.dictation_mode = dictation_mode.clone();
             config::save_to(&self.config_dir.join("config.json"), &next)
                 .map_err(|error| CommandError::new("config-write", error.to_string()))?;
             *config = next;
+            change
+        };
+        if let Some(target) = change.as_ref().filter(|_| active && !connection_changed) {
+            if let Some(output) = self.current_output() {
+                output.switch(target.clone());
+            }
         }
         self.update_state(|state| {
             if state.personal != config::personal(&server) {
@@ -529,14 +649,19 @@ impl AppController {
             state.dictation_enabled = dictation_enabled;
             state.dictation_mode = dictation_mode.clone();
             // 配置和 TALK 在同一状态锁内生效，旧模式的回调不能在释放后再按下 Fn。
-            self.injector.release();
+            if change.is_some() || dictation_changed || connection_changed {
+                state.double_started = false;
+                self.injector.release();
+            }
         });
         self.inject_warned
             .store(false, std::sync::atomic::Ordering::Relaxed);
         if current_state.personal != config::personal(&server) {
             self.stop_inner();
-        } else if active {
+        } else if active && connection_changed {
             self.connect_inner()?;
+        } else if change.is_some() {
+            self.refresh_audio();
         }
         self.snapshot()
     }
@@ -608,7 +733,9 @@ impl AppController {
     /// 手机扫码配对载荷包含中继地址、密码和本机持久设备 ID。
     /// 需要密码原文，只在用户显式出示二维码时从 Keychain 读取。
     pub fn get_pairing_payload(&self) -> Result<String, CommandError> {
-        let _guard = self.lifecycle_lock.lock()
+        let _guard = self
+            .lifecycle_lock
+            .lock()
             .map_err(|_| CommandError::new("lifecycle-lock", "连接生命周期锁已损坏"))?;
         let state = self.snapshot()?;
         if state.personal {
@@ -619,8 +746,12 @@ impl AppController {
                 .map_err(|e| CommandError::new("pairing", e))?;
             let authority = config::server_key(&state.server)
                 .map_err(|e| CommandError::new("invalid-server", e.to_string()))?;
-            return Ok(format!("rvp://{authority}?s={}&d={}&n={}",
-                pair.secret, pair.id(), urlencode(&state.name)));
+            return Ok(format!(
+                "rvp://{authority}?s={}&d={}&n={}",
+                pair.secret,
+                pair.id(),
+                urlencode(&state.name)
+            ));
         }
         let password = secrets::load_system(&self.config_dir).ok_or_else(|| {
             CommandError::new("password-missing", "请先在连接设置里设置服务器密码")
@@ -646,6 +777,42 @@ impl AppController {
             payload.push_str(&urlencode(state.name.trim()));
         }
         Ok(payload)
+    }
+
+    fn current_output(&self) -> Option<Arc<DesktopSink>> {
+        self.audio.lock().ok().and_then(|s| s.clone())
+    }
+
+    fn refresh_audio(&self) {
+        // 通知本身不带旧流的数据。进入状态锁后只从当前连接读取最新快照。
+        self.update_state(|state| {
+            if let Some((status, error, stats)) = self.current_output().and_then(|a| a.snapshot()) {
+                if !error.is_empty() && state.audio_error != error {
+                    state.double_started = false;
+                    self.injector.release();
+                }
+                apply_output(state, status, error, stats);
+            }
+        });
+    }
+
+    fn list_audio_routes(&self) -> Result<Catalog, CommandError> {
+        let _guard = self
+            .lifecycle_lock
+            .lock()
+            .map_err(|_| CommandError::new("lifecycle-lock", "连接状态不可用"))?;
+        let devices = probe_routes()?;
+        let target = self
+            .config
+            .lock()
+            .map(|cfg| audio_target(&cfg))
+            .map_err(|_| CommandError::new("config-lock", "设置不可用"))?;
+        let mut catalog = self
+            .catalog
+            .lock()
+            .map_err(|_| CommandError::new("catalog-lock", "目录不可用"))?;
+        catalog.refresh(devices, &target);
+        Ok(catalog.clone())
     }
 
     pub fn list_audio_devices(&self) -> Result<Vec<String>, CommandError> {
@@ -757,13 +924,13 @@ impl AppController {
                     state.detail = detail;
                     state.peer_name.clear();
                     state.talking = false;
+                    state.double_started = false;
                 })
             }
             RelayEvent::TofuEstablished => self.add_event("info", "已建立服务器信任"),
             RelayEvent::Registered => self.update_state(|state| {
                 state.status = "registered".to_string();
                 state.detail = "等待手机连接".to_string();
-                state.audio_error.clear();
             }),
             RelayEvent::PeerName { name } => self.update_state(|state| state.peer_name = name),
             RelayEvent::PeerOnline => self.update_state(|state| {
@@ -782,13 +949,30 @@ impl AppController {
                     state.detail = "等待手机连接".to_string();
                     state.peer_name.clear();
                     state.talking = false;
+                    state.double_started = false;
                 })
             }
             RelayEvent::PeerTalking { on } => {
                 let mut injection_error = None;
                 self.update_state(|state| {
                     if let Some(mode) = state.update_talking(on) {
+                        if on {
+                            let ready = self
+                                .current_output()
+                                .and_then(|a| a.snapshot())
+                                .is_some_and(|(audio, _, _)| audio.state == "ready");
+                            if !ready {
+                                return;
+                            }
+                        } else if mode == InjectMode::Double
+                            && !std::mem::take(&mut state.double_started)
+                        {
+                            return;
+                        }
                         injection_error = self.injector.set_talking(on, mode).err();
+                        if on && mode == InjectMode::Double {
+                            state.double_started = injection_error.is_none();
+                        }
                     }
                 });
                 if let Some(message) = injection_error {
@@ -839,6 +1023,7 @@ impl AppController {
                     state.fatal_code = code.clone();
                     state.peer_name.clear();
                     state.talking = false;
+                    state.double_started = false;
                 });
                 // 证书更换是可恢复操作而非故障：不进错误事件流，前端有专用恢复入口
                 if code != "cert-changed" {
@@ -852,6 +1037,7 @@ impl AppController {
                         state.status = "stopped".to_string();
                         state.detail.clear();
                         state.talking = false;
+                        state.double_started = false;
                     }
                 })
             }
@@ -922,6 +1108,25 @@ impl AppController {
             self.sync_idle_sleep_guard();
         }
     }
+}
+
+fn audio_target(config: &AppConfig) -> Target {
+    Target {
+        legacy: config.audio_device.clone(),
+        route: config.audio_route.clone(),
+    }
+}
+
+fn probe_routes() -> Result<Vec<routes::Route>, CommandError> {
+    routes::probe().map_err(|e| CommandError::new("audio-enumeration", e.to_string()))
+}
+
+fn apply_output(state: &mut AppState, status: AudioState, error: String, stats: SinkStats) {
+    state.audio = status;
+    state.audio_error = error;
+    state.audio_frames = stats.frames;
+    state.audio_bytes = stats.bytes;
+    state.dropped_audio_frames = stats.dropped_frames;
 }
 
 impl Drop for AppController {
@@ -1000,7 +1205,9 @@ pub fn connect(state: State<'_, Arc<AppController>>) -> Result<AppState, Command
 
 #[tauri::command]
 pub fn reset_pairing(state: State<'_, Arc<AppController>>) -> Result<AppState, CommandError> {
-    let _guard = state.lifecycle_lock.lock()
+    let _guard = state
+        .lifecycle_lock
+        .lock()
         .map_err(|_| CommandError::new("lifecycle-lock", "连接生命周期锁已损坏"))?;
     if !state.snapshot()?.personal {
         return Err(CommandError::new("pairing", "仅适用于个人配对"));
@@ -1027,7 +1234,12 @@ pub fn save_settings(
     dictation_enabled: bool,
     dictation_mode: String,
     auto_reconnect: bool,
+    audio_selection: Option<Selection>,
 ) -> Result<AppState, CommandError> {
+    // 旧命令可读取和保存既有名称，新选择必须来自后端目录。
+    if audio_selection.is_none() && audio_device.trim() != state.snapshot()?.audio_device {
+        return Err(CommandError::new("catalog_changed", "请刷新后选择音频设备"));
+    }
     state.save_settings(
         server,
         name,
@@ -1035,6 +1247,7 @@ pub fn save_settings(
         dictation_enabled,
         dictation_mode,
         auto_reconnect,
+        audio_selection,
     )
 }
 
@@ -1056,6 +1269,25 @@ pub fn clear_server_password(
 #[tauri::command]
 pub fn get_pairing_payload(state: State<'_, Arc<AppController>>) -> Result<String, CommandError> {
     state.get_pairing_payload()
+}
+
+#[tauri::command]
+pub fn list_audio_routes(state: State<'_, Arc<AppController>>) -> Result<Catalog, CommandError> {
+    state.list_audio_routes()
+}
+
+#[tauri::command]
+pub fn retry_audio(state: State<'_, Arc<AppController>>) -> Result<AppState, CommandError> {
+    let _guard = state
+        .lifecycle_lock
+        .lock()
+        .map_err(|_| CommandError::new("lifecycle-lock", "连接状态不可用"))?;
+    let output = state
+        .current_output()
+        .ok_or_else(|| CommandError::new("audio-idle", "请先启动接收端"))?;
+    output.retry();
+    state.refresh_audio();
+    state.snapshot()
 }
 
 #[tauri::command]
@@ -1139,8 +1371,12 @@ pub fn run_tauri() {
             setup_controller.attach_app(app.handle().clone());
             #[cfg(target_os = "macos")]
             match tray::setup(app) {
-                Ok(()) => setup_controller.update_state(|state| state.capabilities.tray = "available"),
-                Err(error) => setup_controller.add_event("warning", format!("菜单栏入口创建失败 · {error}")),
+                Ok(()) => {
+                    setup_controller.update_state(|state| state.capabilities.tray = "available")
+                }
+                Err(error) => {
+                    setup_controller.add_event("warning", format!("菜单栏入口创建失败 · {error}"))
+                }
             }
             // 物理 Fn 抬起即可手动放下悬空的模拟 Fn；失败仅提示（界面按钮仍可用）
             if let Err(message) = install_fn_release_tap(Arc::clone(&setup_controller.injector)) {
@@ -1175,6 +1411,8 @@ pub fn run_tauri() {
             get_pairing_payload,
             reset_pairing,
             list_audio_devices,
+            list_audio_routes,
+            retry_audio,
             clear_history,
             clear_server_trust,
             release_fn,

@@ -37,6 +37,9 @@ pub struct AppConfig {
     pub remote_allowed: bool,
     pub name: String,
     pub audio_device: String,
+    /// 保留未知版本的原始对象。缺失表示仍按老版本的明确设备名恢复。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audio_route: Option<serde_json::Value>,
     /// 断线自动重连（默认开；关闭后网络断开即停止，等用户手动连接）
     pub auto_reconnect: bool,
     /// 本机信任过的服务器证书指纹（按 server key 隔离；仅 Tofu/Auto 回落路径使用）
@@ -62,6 +65,7 @@ impl Default for AppConfig {
             remote_allowed: false,
             name: String::new(),
             audio_device: DEFAULT_AUDIO_DEVICE.to_string(),
+            audio_route: None,
             auto_reconnect: true,
             fingerprints: BTreeMap::new(),
             perm_in_keychain: false,
@@ -104,7 +108,11 @@ pub fn config_path() -> Result<PathBuf, ConfigError> {
 pub fn load() -> Result<AppConfig, ConfigError> {
     let path = config_path()?;
     if !path.exists() {
-        return Ok(AppConfig::default());
+        // 全新安装必须显式选路由；既有配置不补此标志，仍可按旧名称恢复。
+        return Ok(AppConfig {
+            audio_route: Some(serde_json::json!({"version": 1, "kind": "unconfigured"})),
+            ..AppConfig::default()
+        });
     }
     load_from(&path)
 }
