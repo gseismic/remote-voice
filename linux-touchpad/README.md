@@ -1,8 +1,12 @@
 # Remote Input 触摸板接收器
 
+已安装时搜索「Remote Input 触摸板」，或在图形终端运行 `gtk-launch remote-input`。手机 APK、Linux 语音 DEB 和其他平台的下载位置见[安装文件速查](../docs/INSTALL.md#安装文件速查)。
+
 适用于使用 systemd-logind 的 Linux X11 桌面。手机需 Android 9 及以上，安装「远程麦克风」0.3.2 (8) 或新版。支持移动、点击、拖动、双轴滚轮和可选的投屏画板。旧版 0.3.1 仍可使用普通触摸板。无需蓝牙、管理员权限或开机自启。
 
 ## 安装
+
+从仓库根目录开始。安装入口为 [linux-touchpad/install.sh](install.sh)，依赖清单为 [linux-touchpad/requirements.txt](requirements.txt)。本机安装脚本完整路径为 `~/macbook/pai-studio-agent/remote-voice/linux-touchpad/install.sh`。安装时保留整个目录。
 
 在当前图形桌面的终端运行。需要 Python 3.10 或更新版本、支持 Xft 的 Tk、中文字体、`ip`、`loginctl` 和 XTEST。Debian / Ubuntu 中相关系统包为 `python3-venv`、`python3-tk`、`fonts-noto-cjk`、`iproute2` 和 `systemd`。
 
@@ -16,10 +20,28 @@ venv="${XDG_DATA_HOME:-$HOME/.local/share}/remote-input-venv"
 
 若当前环境已经装好依赖，只需执行 `./install.sh`。安装器优先使用上述专用环境，未创建时使用当前 Python。在图形桌面安装时会检查实际字体。程序复制到用户数据目录下的 `remote-input/`，应用菜单「Remote Input 触摸板」会记录解释器的绝对路径。保留该 Python 环境。修改程序后关闭旧窗口，再运行安装脚本更新。开发时也可直接运行 `"$venv/bin/python3" main.py`。
 
+## 本机入口与升级
+
+| 项目 | 默认位置 |
+|---|---|
+| 应用菜单 | `~/.local/share/applications/remote-input.desktop` |
+| 窗口主程序 | `~/.local/share/remote-input/main.py`，同目录应有 `pointer.py`、`network.py`、`projection.py` |
+| 专用 Python | `~/.local/share/remote-input-venv/bin/python3` |
+| 电脑身份和配对授权 | `~/.config/remote-input/identity.json`，请保密，升级时保留 |
+
+升级时关闭旧窗口，进入新版仓库的 `linux-touchpad/`，执行以下命令。自定义 XDG 目录时见[安装后的文件](../docs/INSTALL.md#安装后的文件)。
+
+```bash
+venv="${XDG_DATA_HOME:-$HOME/.local/share}/remote-input-venv"
+"$venv/bin/python3" -m pip install -r requirements.txt
+./install.sh
+gtk-launch remote-input
+```
+
 ## 使用
 
 1. 打开「Remote Input 触摸板」。勾选「局域网直连」并选手机可达的私网 IPv4 地址。要跨网或希望断线时能从直连切换到中转，另勾选「允许服务器中转」。可以只开其中一项。
-2. 点「开启接收」，检查所需路径显示「已就绪」。点「显示配对码」，在手机首页进入「触摸板」→「扫码配对电脑」，核对信息并保存。已配对的手机可跳过扫码。
+2. 首次使用时，先点「显示配对码」，在手机首页进入「触摸板」→「扫码配对电脑」，核对信息并保存。已配对的手机可跳过扫码。需要[投屏](#允许手机查看桌面)时在这一步勾选「允许投屏至手机」。点「开启接收」，检查所需路径显示「已就绪」。
 3. 在手机选择[连接方式](../android-app/README.md#网络触摸板)，点「连接电脑」。核对手机绿色标题和接收器所示的当前路径。局域网使用私网 TCP 39761，中转经 `voice-lz.github.ren` 出站 HTTPS 443，双方建立端到端 TLS。电脑允许中转时会保持服务器登记，即使当前鼠标事件只走局域网。若要完全关闭触摸板的公网连接，请在电脑取消勾选中转。
 4. 手机点「断开」或退出页面即可结束本次控制。电脑点「停止接收」或关闭窗口可停止所有路径。检测到桌面锁定、会话不活动或无法确认状态时停止接收。解锁后需重新开启。普通启动不会自动接收。
 5. 换手机或配对码泄露时，在电脑停止接收并点「重置配对」。已有的所有授权会失效。重新显示配对码并扫描。

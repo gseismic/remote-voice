@@ -1,10 +1,8 @@
 # Android App 编译与安装指南
 
-本文档说明如何在本地把 `android-app/` 编译为 APK 并安装到手机。
-当前版本见 [app/build.gradle.kts](app/build.gradle.kts)。
+**本机可直接安装的文件**为 `~/Downloads/Remote-Voice-0.3.2-8-android-debug.apk`。已有安装包时见[手机安装与更新](../docs/INSTALL.md#安装或更新-android)。使用步骤见[手机端说明](README.md)。
 
-> 快速回顾：本 App 使用 Kotlin 前台服务采音推流，扫码依赖 ZXing core，
-> 架构与部署全貌见根目录 `../README.md`。
+下文适用于从源码构建。当前版本由 [app/build.gradle.kts](app/build.gradle.kts) 定义。仓库根目录下的 [scripts/build-android.sh](../scripts/build-android.sh) 会进入 `android-app/` 运行 Gradle。构建输出和下载目录中的副本分别保存。
 
 ---
 
@@ -18,7 +16,7 @@
 | Gradle | **≥ 8.7**（推荐 8.9） | AGP 8.5 的最低兼容线 |
 | Android SDK Platform | **35** | `app/build.gradle.kts:8`（`compileSdk = 35`） |
 | Build-Tools | 34.0.0（AGP 8.5 默认） | 未显式指定时由 AGP 决定 |
-| 目标手机系统 | Android 8.0+ | `app/build.gradle.kts:12`（`minSdk = 26`） |
+| 目标手机系统 | 语音 Android 8.0+，触摸板和画板 Android 9.0+ | `app/build.gradle.kts:12`（`minSdk = 26`） |
 
 ---
 
@@ -75,6 +73,8 @@ sdkmanager "platform-tools" "platforms;android-35" "build-tools;34.0.0"
 
 ### 3.3 让 Gradle 找到 SDK（二选一）
 
+如果上一步进入了临时下载目录，请先回到仓库根目录。
+
 ```bash
 # 方式一：环境变量（同上 export ANDROID_HOME）
 # 方式二：在 android-app/ 下创建 local.properties（不要提交该文件）
@@ -113,12 +113,14 @@ cd android-app
 
 ### 3.5 编译
 
+以下命令及第 3.6 节中的相对路径均从 `android-app/` 目录开始。从仓库根目录先执行 `cd android-app`。
+
 ```bash
 ./gradlew assembleDebug        # Debug 包（可直接安装）
 # ./gradlew assembleRelease    # Release 包（未签名，见 §3.6 说明）
 ```
 
-产物路径：
+在 `android-app/` 下可找到以下两种产物。
 
 | 变体 | 路径 |
 |---|---|
@@ -127,84 +129,53 @@ cd android-app
 
 ### 3.6 安装到手机（含手机端交互，逐步执行）
 
-前置（均在手机上完成）：开发者选项已解锁，「USB 调试」已开；
-小米/红米还需打开「USB 安装」。然后数据线连接电脑。
+在手机开发者选项中打开「USB 调试」。部分小米和 Redmi 机型还需打开「USB 安装」。用数据线连接电脑。
 
-**第 1 步：确认设备可见**
+**确认电脑能够识别手机**
 
 ```bash
 adb devices    # 建议 ~/Android/Sdk/platform-tools/adb（新版）
 ```
 
-预期输出（首次连接时手机会先弹「允许 USB 调试吗？」→ 勾选一律允许 → 确定）：
-
-```text
-List of devices attached
-5LFAJ7TWUGUCCERO	device      ← 有序列号且状态为 device 才算连上
-```
-
-**第 2 步：执行安装 —— 发令后眼睛盯着手机屏幕**
+首次连接时请在手机确认 USB 调试授权。确认目标手机的状态为 `device`。只有一台 USB 手机时，使用以下命令保留数据安装或升级。
 
 ```bash
-adb install app/build/outputs/apk/debug/app-debug.apk
+adb -d install -r app/build/outputs/apk/debug/app-debug.apk
+adb -d shell dumpsys package com.remotevoice.app | grep -E 'versionName|versionCode'
+adb -d shell pm path com.remotevoice.app
 ```
 
-⚠️ 命令发出后**几秒内手机会弹出安装确认框**（厂商各异），必须人工在超时前
-点「允许/安装」。不点或点慢了都会失败报错——这不是 APK 或命令的问题：
+多台设备时将 `-d` 替换为 `-s 设备序列号`。若手机提示确认安装，请在超时前点「允许」或「安装」。看到 `Success` 后，核对版本并打开「远程麦克风」。最后一条命令显示系统管理的 APK 位置，升级后可能变化。若失败，见第 5 节。
 
-| 报错 | 实际含义 |
-|---|---|
-| `Success` | 安装成功，桌面出现 **remote-voice** 图标 |
-| `INSTALL_FAILED_USER_RESTRICTED` | 厂商安全开关未放行（小米需「USB 安装」），见 §5 |
-| 长时间无响应后 canceled | 确认框超时被系统自动取消，重跑并及时点掉 |
-
-覆盖升级加 `-r`：`adb install -r app/build/outputs/apk/debug/app-debug.apk`
-
-**无线调试（Android 11+，可选）**：开发者选项 → 无线调试 → 配对后
-`adb pair <ip:port>` 再 `adb connect <ip:port>`，之后同上安装。
+**无线调试（Android 11+，可选）**。在开发者选项开启无线调试，按手机显示的地址和端口依次执行 `adb pair <配对地址:端口>`、`adb connect <连接地址:端口>`。在 `adb devices` 中找到无线设备标识，在上述安装和查询命令中将 `-d` 替换成 `-s 无线设备标识`。
 
 > **Release 包为何不能直接装**：`app/build.gradle.kts:18-22` 未配置签名
 > （`isMinifyEnabled = false`，无 signingConfig），产出的是 unsigned APK，
 > 无法直接安装。日常自用请装 Debug 包；正式签名属后续工作。
 
-### 3.7 首次启动配置（协议 v3 流程，2026-08-28 起）
+### 3.7 首次启动与配对
 
-**手机端只需输入 Mac 显示的配对秘密**；不再输入服务器 regkey 或证书指纹。
-要连接的每一台 Mac 以「设备」条目保存（名称+秘密，新增即激活）。
-首次使用三步：
+| 任务 | 电脑端 | 手机入口 |
+|---|---|---|
+| 触摸板 | Linux 的 Remote Input 触摸板显示配对码，扫码后点「开启接收」 | 「触摸板」→「扫码配对电脑」→「连接电脑」 |
+| 投屏画板 | 配对后停止接收，勾选「允许投屏至手机」，重新开启接收 | 连接电脑后点「投屏」，可选择横屏、竖屏或跟随系统 |
+| 仅蓝牙 | 在系统蓝牙设置中将手机配为鼠标 | 「触摸板」→「连接方式」→「仅蓝牙」 |
+| 麦克风 | Remote Voice 允许远程语音并显示语音配对码 | 首页「扫码配对」，就绪后按住说话 |
 
-1. **设置 → 导入配置串**：粘贴 server 启动横幅打印的 `rv://IP:端口`；首次连接
-   自动建立内部服务器信任，不需要输入证书指纹
-2. **主界面「＋添加」**：输入 Mac 图形客户端显示的临时秘密（或永久秘密），
-   设备名可留空——首次连接成功后 Mac 设备名会自动回填
-3. 返回主界面后自动连接，点状态条可停止/恢复；中间圆钮**按下即传、松开即停**（按住说话）
+语音和触摸板使用独立的配对码。只把配对码展示给可信手机。[连接策略、手势与排障](README.md)
 
-辅助项（设置页）：回声消除（Mac 外放时建议开启）映射 `VOICE_COMMUNICATION` 音源；
-「免提常开」开启后从按住说话退回持续推流（会议场景）。状态栏颜色：
-绿=传输中（含已发送帧数）/ 蓝=连接或等待对端 / 红=错误 / 灰=停止。
-设备芯片单击切换即重连；长按管理（改名/换秘密/删除）。
+## 4. 本机文件位置
 
----
+| 文件 | 位置 |
+|---|---|
+| Android 项目 | `~/macbook/pai-studio-agent/remote-voice/android-app/` |
+| Gradle Wrapper | 项目内 `gradlew` 和 `gradle/wrapper/`，仓库锁定 8.9 |
+| SDK 和 ADB | `~/Android/Sdk/` 和 `~/Android/Sdk/platform-tools/adb` |
+| SDK 路径声明 | 项目内 `local.properties` 或环境变量 `ANDROID_HOME` |
+| 调试 APK | 项目内 `app/build/outputs/apk/debug/app-debug.apk` |
+| 已核对的 0.3.2 (8) 副本 | `~/Downloads/Remote-Voice-0.3.2-8-android-debug.apk` |
 
-## 4. 本开发机（Linux）现状备忘
-
-**2026-08-26 更新：环境已全部就绪，且完成首次全流程构建验证**
-（`./gradlew assembleDebug` 成功，产物 `app/build/outputs/apk/debug/app-debug.apk` ≈ 816 KB）。
-
-| 检查项 | 要求 | 当前状态 | 结论 |
-|---|---|---|---|
-| JDK | 17 | OpenJDK 17.0.20（2026-08-26 由 11 升级） | ✅ |
-| Gradle | ≥ 8.7 | wrapper 已入库（锁定 8.9），日常只需 `./gradlew`；系统仍残留 4.4.1 勿直接调用，另有完整版在 `~/opt/gradle-8.9` | ✅ |
-| Android SDK | platform 35 + build-tools 34.0.0 + platform-tools | `~/Android/Sdk` 下已装齐（2026-08-26 经 sdkmanager 补装） | ✅ |
-| SDK 路径配置 | local.properties 或 ANDROID_HOME | 已创建 `android-app/local.properties` 指向 `~/Android/Sdk`（不入库） | ✅ |
-
-即：本机现在 clone 后无需任何环境操作，直接执行 §3.5 的
-`./gradlew assembleDebug` 即可构建。仅当换机器或重装系统时才需重走 §3.1–§3.4。
-
-> 历史状态存档：2026-08-22 首次盘点时三项均不满足（JDK 11、Gradle 4.4.1、SDK 缺组件），
-> 相关补齐步骤保留在 §3 各小节。
-
----
+本次构建、安装和校验记录见 [PLAN-064](../docs/dev/PLAN-064-mirror-OUTCOME.md)。
 
 ## 5. 常见问题排查
 
@@ -218,7 +189,7 @@ adb install app/build/outputs/apk/debug/app-debug.apk
 | `Failed to find target with hash string 'android-35'` | 未装 Platform 35：`sdkmanager "platforms;android-35"` |
 | `adb: no devices` | 先 `lsusb` 定位：① 看不到手机 → 数据线是纯充电线或 USB 口/模式问题；② 能看到但标注 `(MTP)` → 手机未开「USB 调试」，ADB 接口未暴露（实测案例：Xiaomi 2717:ff40 MTP），到开发者选项开启后重插并在手机上确认授权弹窗 |
 | `adb devices` 显示 `no permissions` | Linux 缺 udev 规则：`sudo apt install android-sdk-platform-tools-common` 后重插；另建议用 SDK 内新版 adb（`~/Android/Sdk/platform-tools/adb`），Ubuntu 自带版本过旧 |
-| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | 签名不一致的历史安装残留：`adb uninstall com.remotevoice.app` 后重装 |
+| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | 签名不一致。保留原应用，使用与旧包同签名的 APK 升级。卸载或清除数据会丢失配对 |
 | `INSTALL_FAILED_USER_RESTRICTED: Install canceled by user` | 厂商安全拦截（实测：小米/红米 MIUI·澎湃OS），并非真的被用户取消。到开发者选项开启「USB 安装」（可能要求登录小米账号、插 SIM 卡）；重跑安装时保持手机亮屏，数秒内点掉确认框，超时会自动取消并报此错 |
 | 手机提示禁止安装 USB 来源应用 | 开发者选项中允许「USB 安装」/「USB 调试（安全设置）」 |
 
@@ -290,5 +261,5 @@ Android 相反——部署极简（装个 APK），复杂度全在**构建流水
 
 ---
 
-*文档编写：2026-08-22；修订：2026-08-26（增补 §6 原理附录、wrapper 入库、§3.4/§4/§5 按实测更新）。
+*2026-08-22 编写，2027-01-01 更新安装路径、升级和配对流程。
 构建参数若后续调整，以 `build.gradle.kts` 为准并同步更新本文档 §1。*

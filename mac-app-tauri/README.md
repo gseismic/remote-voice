@@ -1,12 +1,22 @@
-# mac-app-tauri · Rust/Tauri Mac 客户端
+# Remote Voice 桌面语音客户端
 
-`mac-app-tauri/` 是 remote-voice 的 Mac 图形客户端，使用 v4 中继协议与 BlackHole 虚拟声卡。
+这里是 Rust/Tauri 语音客户端。Mac 使用 BlackHole，Linux 和 Windows 的音频配置见[开发版音频](#linux-与-windows-开发版音频)。要用手机控制 Linux 鼠标或在手机上绘图，请安装独立的 [Remote Input 触摸板](../linux-touchpad/README.md)。
+
+## 安装包位置
+
+下表列出 Linux 开发机的交付副本。源码构建路径和校验说明见[安装文件速查](../docs/INSTALL.md#安装文件速查)。
+
+| 平台 | 安装文件 | 安装后 |
+|---|---|---|
+| Mac | `~/Downloads/Remote-Voice-0.4.1/Remote-Voice-Mac-0.4.1.zip` | 传至 Mac 后解压，放到 `/Applications/Remote Voice.app` |
+| Linux amd64 | `~/Downloads/Remote-Voice-PLAN-060.KTBHuZ/Remote-Voice-0.4.1-linux-amd64-debug.deb` | 程序 `/usr/bin/remote-voice-tauri`，菜单文件 `/usr/share/applications/Remote Voice.desktop` |
+| Windows x64 | 尚无已验证的本机安装包 | 见[原生打包说明](#新平台构建和系统服务) |
 
 ## 首次使用
 
 1. 在 Mac 上安装 BlackHole，运行 `brew install blackhole-2ch`。
 2. 打开 0.4.1，点「允许远程语音」。默认地址为 `https://voice-lz.github.ren`，旧站升级后也需本机明确允许。
-3. 在 Android 0.2.2 点「扫码配对」。首次扫码后自动连接，后续打开应用不用重新扫码。
+3. 在 Android「远程麦克风」首页点「扫码配对」。首次扫码后自动连接，后续打开应用不用重新扫码。
 4. 「关闭远程语音」会断开并保留配对。重置配对会关闭连接并使全部旧码失效。二维码含长期凭据，请勿分享截图。
 
 个人配对将设备密钥和手机秘密单独存放在钥匙串，后备文件为 `~/.config/remote-voice/pairing/perm.secret`。自定义服务器仍可使用共享密码和原生登记。
@@ -88,7 +98,7 @@ scripts/test-desktop-baseline.sh --blackhole   # macOS 唯一的 BlackHole 2ch�
 ```
 
 - 脚本启动[内存测试中继](../server/testdata/desktop-relay/main.go)。模拟手机先走共享登记，再走个人配对。套接字只连接回环地址，在 TLS 终止之后注入，个人模式实际执行 HTTP Upgrade。测试不使用已有手机配对、生产中继或系统钥匙串。TLS 验证由常规 Rust 测试覆盖。
-- Linux 需 `pulseaudio`、`pactl` 和 ALSA 的 Pulse 插件（Ubuntu 的 `libasound2-plugins`）。脚本在私有套接字上创建虚拟输出和重映射源，退出清理。测试流请求每周期 1440 个样本，以实际协商值为准。此路径只用于测试 CPAL，尚未交付 Linux 设备管理和安装包。
+- Linux 需 `pulseaudio`、`pactl` 和 ALSA 的 Pulse 插件（Ubuntu 的 `libasound2-plugins`）。脚本在私有套接字上创建虚拟输出和重映射源，退出清理。测试流请求每周期 1440 个样本，以实际协商值为准。此脚本只验证 CPAL。安装开发版请参阅 [Linux 语音安装步骤](../docs/INSTALL.md#语音客户端)。
 - macOS 需安装 BlackHole 2ch 并支持 48 kHz 双声道，测试进程可能需要录音权限。缺设备、重名或格式不支持时测试失败，不使用系统默认麦克风或扬声器。此选项打开当前源码构建的测试流，已安装的 Remote Voice 保持原样。
 - 每种模式各发送 500 个 20 ms 帧，首帧早于按下，尾帧晚于松开。假设备逐样本比较。独立录音流核对左声道的 480000 个样本、首尾标记与静音，输出流首次回调耗时、本地发送到收帧及收帧到录音回调的 p95、末帧到静音的时间。波形仅驻留测试内存。时序定义和实测边界见 [PLAN-054 结果](../docs/dev/PLAN-054-desktop-baseline-OUTCOME.md)。
 
@@ -102,7 +112,7 @@ scripts/test-desktop-baseline.sh --blackhole   # macOS 唯一的 BlackHole 2ch�
 
 ### 多台电脑配对
 
-开发版「二维码」窗口会显示本机设备编号的末尾，和手机当前站点中同名电脑的尾号从右向左核对。编号来自该配对码的设备 ID。重置配对可能更改编号，个人配对与共享目录也可能使用不同编号。二维码含凭据，请勿分享。操作和各平台的输入设备见[手机配对与切换](../android-app/README.md#配对与切换)。
+开发版「二维码」窗口会显示本机设备编号的末尾，和手机当前站点中同名电脑的尾号从右向左核对。编号来自该配对码的设备 ID。重置配对可能更改编号，个人配对与共享目录也可能使用不同编号。二维码含凭据，请勿分享。操作和各平台的输入设备见[手机配对与切换](../android-app/README.md#语音配对与切换)。
 
 ### Linux 与 Windows 开发版音频
 

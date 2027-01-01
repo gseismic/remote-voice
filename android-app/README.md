@@ -1,5 +1,7 @@
 # Android 手机端
 
+**[安装与更新](../docs/INSTALL.md#安装或更新-android)** · [网络触摸板](#网络触摸板) · [投屏画板](#投屏画板) · [蓝牙触摸板](#蓝牙触摸板) · [语音配对](#语音配对与切换)
+
 开发版 **0.3.2 (8)** 仍叫「远程麦克风」。首页可以按住说话，也可单独打开触摸板。两者各自选设备，语音配对不能授权控制鼠标。语音继续使用原有 v4 中继和 48 kHz 单声道音频。
 
 在触摸板顶部点「自动」「横屏」或「竖屏」可更改方向。选择会保留，适用于触摸板和投屏画板，不影响语音首页。旋转时会结束当前笔划。
@@ -14,9 +16,9 @@
 
 ## 网络触摸板
 
-1. 在 Linux X11 打开[接收器](../linux-touchpad/README.md)，选择允许的通道，点「开启接收」和「显示配对码」。
+1. 在 Linux X11 打开[接收器](../linux-touchpad/README.md)，选好通道。首次配对时保持「允许投屏至手机」未勾选，点「显示配对码」。已配对可跳过扫码。
 2. Android 9 及以上进入「触摸板」→「扫码配对电脑」。核对电脑名、编号和地址后保存。手机只记住最近一次确认的网络电脑，重新扫码会清除原来的蓝牙关联。首页的语音扫码入口另有用途。
-3. 点「连接方式」，选择固定路径或优先顺序。点「连接电脑」，看到顶部绿色的目标名和实际路径即可使用[手势](#手势)。退出控制后仍记住策略。切换方式先点「断开」。
+3. 电脑点「开启接收」。手机点「连接方式」，选择固定路径或优先顺序。点「连接电脑」，看到顶部绿色的目标名和实际路径即可使用[手势](#手势)。退出控制后仍记住策略。切换方式先点「断开」。
 
 | 选择 | 连接行为 |
 |---|---|
@@ -83,14 +85,16 @@
 
 ## 构建与安装
 
-在仓库根目录执行以下命令。仅当旧版签名一致时才可保留数据覆盖安装，签名不同时请保留原应用及配对数据。
+本机已保存的安装包是 `~/Downloads/Remote-Voice-0.3.2-8-android-debug.apk`，可直接传到手机安装。[文件位置与 USB 安装](../docs/INSTALL.md#安装或更新-android)。
+
+从源码构建时，在仓库根目录执行以下命令。只有旧版签名一致时才可保留数据覆盖安装，签名不同时请保留原应用及配对数据。
 
 ```bash
 scripts/build-android.sh
 adb install -r android-app/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-详见 [JDK 17、Android SDK 与 USB 调试配置](BUILD.md)。在 `android-app/` 运行 `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` 检查手势、蓝牙报告、策略和构建。双机验收见[蓝牙结果](../docs/dev/PLAN-061-remote-input-touchpad-OUTCOME.md)和[网络结果](../docs/dev/PLAN-062-linux-network-touchpad-OUTCOME.md)。
+详见 [JDK 17、Android SDK 与 USB 调试配置](BUILD.md)。在 `android-app/` 运行 `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` 检查手势、蓝牙报告、策略和构建。双机验收见[蓝牙结果](../docs/dev/PLAN-061-remote-input-touchpad-OUTCOME.md)、[网络结果](../docs/dev/PLAN-062-linux-network-touchpad-OUTCOME.md)和[画板结果](../docs/dev/PLAN-064-mirror-OUTCOME.md)。
 
 ## 语音权限与连接
 

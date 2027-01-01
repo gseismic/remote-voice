@@ -1,5 +1,13 @@
 # remote-voice
 
+**[安装文件速查与使用指南](docs/INSTALL.md)** · [安装手机 APK](docs/INSTALL.md#安装或更新-android) · [安装 Linux 触摸板](docs/INSTALL.md#安装或更新-linux-触摸板) · [连接与绘图](docs/INSTALL.md#连接与绘图) · [桌面语音客户端](docs/INSTALL.md#语音客户端)
+
+| 本机常用文件 | 位置 |
+|---|---|
+| 手机安装包 | `~/Downloads/Remote-Voice-0.3.2-8-android-debug.apk` |
+| Linux 触摸板安装脚本 | 仓库下的 [linux-touchpad/install.sh](linux-touchpad/install.sh)，首次安装先[准备依赖](linux-touchpad/README.md#安装) |
+| Linux 已安装入口 | `~/.local/share/applications/remote-input.desktop`，搜索「Remote Input 触摸板」或运行 `gtk-launch remote-input` |
+
 **Android 0.3.2 (8) 开发版新增方向选择和投屏画板**。在触摸板顶部点「自动」，选择跟随系统、横屏或竖屏。Linux X11 可通过局域网或服务器向手机共享整个桌面，支持在画面上用手指或触控笔点按、拖动和绘图。见[投屏步骤](android-app/README.md#投屏画板)。
 
 首次使用时，电脑打开 [Remote Input 触摸板](linux-touchpad/README.md)，选择接收方式并显示配对码。Android 9 及以上手机从「远程麦克风」首页进入「触摸板」→「扫码配对电脑」，选好连接方式后点「连接电脑」。控制时顶部会显示实际路径。屏幕共享需单独在电脑开启。
@@ -12,7 +20,7 @@ Mac 麦克风硬件损坏的替代方案：**Android 手机采音 → 中继服�
 全链路自研、完全可控：TLS 加密，按住说话（PTT），手机按下不仅出声、还联动 Mac 端模拟 Fn
 触发系统语音输入。
 
-**首次使用**，Mac 0.4.1 打开后点「允许远程语音」，Android 0.2.2 点「扫码配对」，扫描一次即可。默认使用 [HTTPS 中继](https://voice-lz.github.ren)，无需终端、手填地址或服务器密码。再次打开时自动恢复，关闭远程语音后重启仍保持关闭。二维码含长期凭据，只给自己的手机扫描。需要撤销所有旧码时，在连接设置中点「重置配对」。
+**首次使用语音**时，Mac 0.4.1 打开后点「允许远程语音」，Android 在「远程麦克风」首页点「扫码配对」，扫描一次即可。默认使用 [HTTPS 中继](https://voice-lz.github.ren)，无需终端、手填地址或服务器密码。再次打开时自动恢复，关闭远程语音后重启仍保持关闭。二维码含长期凭据，只给自己的手机扫描。需要撤销所有旧码时，在连接设置中点「重置配对」。
 
 ## 使用前
 
@@ -23,9 +31,10 @@ Mac 麦克风硬件损坏的替代方案：**Android 手机采音 → 中继服�
 ## 构建（scripts/）
 
 ```bash
-scripts/build.sh all        # 一键：当前机器上能构建的全部（Linux=server+android；Mac=全部）
+scripts/build.sh all        # 构建中继和 Android，在 Mac 上还会构建并安装 Mac 客户端
 scripts/build-server.sh     # 服务器二进制 → server/dist/（含 server-linux 兼容名、arm64、fakephone）
 scripts/build-android.sh    # Android debug APK（--release 出未签名 release）
+scripts/build.sh linux --debug  # Linux 语音客户端的 DEB，触摸板另用 linux-touchpad/install.sh
 scripts/build-mac.sh        # ⚠️ 仅 Mac 上运行：Tauri .app/.dmg（默认构建后装入 /Applications；--debug 快速包；--no-install 只构建）
 ```
 
@@ -62,7 +71,7 @@ Android 手机: 按住说话(PTT)              中继服务器                  
   服务器日后配置 Let's Encrypt 证书自动升级；`rvs://` 显式前缀=强制标准验证。
   自托管共享目录模式下，手机同服务器只需一个密码；多台 Mac 请设相同密码（后注册覆盖，server 日志留痕）
 
-## 快速启动
+## 语音快速启动
 
 ### 1. 服务器（仅自托管时需要）
 
@@ -75,7 +84,7 @@ cd server && go build -o server .
 # 客户端始终只填 IP/域名:端口，证书模式自动探测，无需区分
 ```
 
-### 2. Mac（唯一客户端：Tauri）
+### 2. Mac 语音客户端
 
 ```bash
 brew install blackhole-2ch                  # 虚拟声卡（2ch 已够）
@@ -109,6 +118,7 @@ cd android-app && ./gradlew assembleDebug
 
 ## 文档索引
 
+- [各端安装文件、启动方式与操作步骤](docs/INSTALL.md)
 - 交接档案（项目背景/状态/演进）：[docs/HANDOFF.md](docs/HANDOFF.md)
 - 设计与计划：`docs/design/`（多 Mac 自助入网、扫码配对、TLS CA 模式等）、`docs/dev/`（计划/结果/评审，索引见 [docs/dev/INDEX.md](docs/dev/INDEX.md)）
 - 部署：server/[DEPLOY.md](server/DEPLOY.md)（服务器）、android-app/[BUILD.md](android-app/BUILD.md)（Android 构建环境）

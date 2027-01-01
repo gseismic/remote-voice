@@ -400,3 +400,6 @@
 
 - **2027-01-01 15:40** | [PLAN-064-mirror.md](PLAN-064-mirror.md) → [PLAN-064-mirror-OUTCOME.md](PLAN-064-mirror-OUTCOME.md)
   交付 Android 0.3.2 (8) 横竖屏选择与 Linux X11 投屏画板，支持单次接收授权、手指与仅笔模式。Android 17 项和 Linux 13 项通过。模拟器验证直连及服务器中转，Redmi 保留数据升级并实测隔离画布。未测实体主动笔。
+
+- **2027-01-01 16:16** | [PLAN-065-install-guide.md](PLAN-065-install-guide.md) → [PLAN-065-install-guide-OUTCOME.md](PLAN-065-install-guide-OUTCOME.md)
+  新增[安装文件速查与使用指南](../INSTALL.md)，核对 APK、Linux 触摸板脚本和已安装入口、桌面语音包及中继产物。修正旧配对与升级步骤，区分同名不同内容的 DEB。本次仅更新文档。
