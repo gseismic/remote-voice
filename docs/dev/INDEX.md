@@ -388,3 +388,6 @@
 
 - **2027-01-01 08:54** | [PLAN-060-mixed-desktops.md](PLAN-060-mixed-desktops.md) → [PLAN-060-mixed-desktops-OUTCOME.md](PLAN-060-mixed-desktops-OUTCOME.md)
   阶段 E 实施 Android 同名电脑区分、可见顺序切换、旧会话隔离和桌面编号核对。构建 Android 0.2.3 (5) 与 Linux 0.4.1 调试包，Windows 原生构建、三机实录和持续运行仍待验收。
+
+- **2027-01-01 13:51** | [PLAN-061-remote-input-touchpad.md](PLAN-061-remote-input-touchpad.md) → [PLAN-061-remote-input-touchpad-OUTCOME.md](PLAN-061-remote-input-touchpad-OUTCOME.md)
+  完成 [Remote Input 系统蓝图](../design/remote-input-20270101-blueprint.md)和 Android 0.3.0 (6) 蓝牙触摸板。11 项 JVM 测试通过，双模拟器确认位移、双轴滚动、左右键、拖拽及后台释放。Redmi 已同签名覆盖升级并验证异步注册修复。实体电脑联测待完成，当前 Linux 主机未识别到蓝牙适配器。

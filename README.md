@@ -1,6 +1,8 @@
 # remote-voice
 
-**跨平台开发版**的 Android 0.2.3 (5) 可按编号区分同名电脑，并按列表顺序切换已连接的目标。详见[手机配对、切换和无声排查](android-app/README.md)。Linux 已生成 Remote Voice Mic 调试包，Windows 已接入 VB-CABLE 路由，尚待原生编译。见[桌面设备选择和本机打包](mac-app-tauri/README.md#linux-与-windows-开发版音频)。三台电脑的混合传音仍待实测。下文保留 Mac 0.4.1 交付版说明。
+**Android 0.3.0 (6) 开发版新增蓝牙触摸板**。在「远程麦克风」首页点「触摸板」，让附近的电脑把手机当作蓝牙鼠标。支持单指移动、轻点、双指滚动和拖动。Android 9 及以上还需系统支持蓝牙 HID 外设。无需先扫语音码或安装电脑端。见[触摸板操作与排障](android-app/README.md#蓝牙触摸板)和 [Remote Input 系统蓝图](docs/design/remote-input-20270101-blueprint.md)。键盘、局域网和公网键鼠控制仍在规划中。
+
+语音模式可按编号区分同名电脑，并按列表顺序切换已连接的目标。详见[手机配对、切换和无声排查](android-app/README.md)。Linux 已生成 Remote Voice Mic 调试包，Windows 已接入 VB-CABLE 路由，尚待原生编译。见[桌面设备选择和本机打包](mac-app-tauri/README.md#linux-与-windows-开发版音频)。三台电脑的混合传音仍待实测。下文保留 Mac 0.4.1 交付版说明。
 
 Mac 麦克风硬件损坏的替代方案：**Android 手机采音 → 中继服务器 → Mac 虚拟麦克风**。
 全链路自研、完全可控：TLS 加密，按住说话（PTT），手机按下不仅出声、还联动 Mac 端模拟 Fn
@@ -23,7 +25,7 @@ scripts/build-android.sh    # Android debug APK（--release 出未签名 release
 scripts/build-mac.sh        # ⚠️ 仅 Mac 上运行：Tauri .app/.dmg（默认构建后装入 /Applications；--debug 快速包；--no-install 只构建）
 ```
 
-## 架构（三端各自独立交付）
+## 语音架构（三端各自独立交付）
 
 ```
 Android 手机: 按住说话(PTT)              中继服务器                     Mac
@@ -39,7 +41,7 @@ Android 手机: 按住说话(PTT)              中继服务器                  
 |---|---|---|---|
 | [`server/`](server/README.md) | 公网 Linux 服务器 | Go（标准库零依赖） | 中继服务器：TLS + 个人配对或共享密码 + Mac 目录（LIST）+ 1:1 桥接 + 按 IP 限速防爆破；`-cert/-key` 加载 Let's Encrypt 证书；含调试工具 `cmd/fakephone` |
 | [`mac-app-tauri/`](mac-app-tauri/README.md) | macOS | Rust/Tauri | 唯一受支持 Mac 客户端；首次自动生成设备身份；收流写入 BlackHole，PTT 联动模拟 Fn 触发语音输入；首页出示配对二维码 |
-| [`android-app/`](android-app/README.md) | Android 手机 | Kotlin（唯一 maven 依赖 zxing core 用于扫码） | 前台服务 + 按住说话（PTT），Mac 目录一键连接、多 Mac 同时连接 + 左右滑动切换，扫码配对（扫 Mac 二维码一步完成配置+连接） |
+| [`android-app/`](android-app/README.md) | Android 手机 | Kotlin（运行时依赖 ZXing Core 扫码，JUnit 仅测试使用） | 前台服务 + 按住说话（PTT），Mac 目录一键连接、多 Mac 同时连接 + 左右滑动切换，扫码配对（扫 Mac 二维码一步完成配置+连接） |
 
 > Mac 端早期 Python 客户端已归档至 [`backup/mac-app/`](backup/mac-app/README.md)
 > （只保留 Tauri 版的决定，PLAN-013）；存储约定兼容，如需恢复 `git mv` 回即可。

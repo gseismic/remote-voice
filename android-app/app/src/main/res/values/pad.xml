@@ -1,0 +1,34 @@
+<resources>
+    <string name="pad_title">触摸板</string>
+    <string name="pad_bluetooth">蓝牙触摸板</string>
+    <string name="pad_active">● %1$s</string>
+    <string name="pad_back">返回</string>
+    <string name="pad_stop">断开</string>
+    <string name="pad_speed">速度</string>
+    <string name="pad_reverse">反向滚动</string>
+    <string name="pad_help">单指移动 · 轻点左击\n双指滚动 · 轻点右击\n双击后按住拖动</string>
+    <string name="pad_left">左键</string>
+    <string name="pad_right">右键</string>
+    <string name="pad_enable">开启触摸板</string>
+    <string name="pad_discover">允许电脑发现本机</string>
+    <string name="pad_bonded">已配对设备</string>
+    <string name="pad_refresh">刷新</string>
+    <string name="pad_prompt">手机将作为蓝牙鼠标，电脑无需安装应用。\n\n请让此页面保持在前台。开启期间，手机外接的蓝牙键鼠可能暂时不可用。</string>
+    <string name="pad_intro">用手机控制电脑</string>
+    <string name="pad_gesture_label">触摸区域，轻点左击，双指轻点右击</string>
+    <style name="PadButton" parent="@android:style/Widget.Material.Button.Borderless">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:minWidth">64dp</item>
+        <item name="android:textColor">@color/rv_tx</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:paddingHorizontal">12dp</item>
+    </style>
+    <style name="PadKey" parent="PadButton">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">56dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:background">@drawable/bg_iconbtn</item>
+        <item name="android:foreground">?android:attr/selectableItemBackground</item>
+    </style>
+</resources>

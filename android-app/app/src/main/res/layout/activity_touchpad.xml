@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
+    android:orientation="vertical"
+    android:splitMotionEvents="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/pad_back"
+            style="@style/PadButton"
+            android:text="@string/pad_back" />
+
+        <TextView
+            android:id="@+id/pad_target"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="middle"
+            android:gravity="center"
+            android:singleLine="true"
+            android:text="@string/pad_bluetooth"
+            android:textColor="@color/rv_tx"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/pad_stop"
+            style="@style/PadButton"
+            android:text="@string/pad_stop"
+            android:textColor="@color/rv_red"
+            android:visibility="invisible" />
+    </LinearLayout>
+
+    <ScrollView
+        android:id="@+id/pad_setup"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="24dp"
+            android:paddingTop="24dp"
+            android:paddingBottom="16dp">
+
+            <TextView
+                android:id="@+id/pad_heading"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:drawableTop="@drawable/ic_touchpad"
+                android:drawablePadding="16dp"
+                android:gravity="center"
+                android:text="@string/pad_intro"
+                android:textColor="@color/rv_tx"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/pad_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:accessibilityLiveRegion="polite"
+                android:lineSpacingExtra="4dp"
+                android:text="@string/pad_prompt"
+                android:textColor="@color/rv_tx2"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/pad_action"
+                style="@style/PadButton"
+                android:layout_width="match_parent"
+                android:layout_marginTop="24dp"
+                android:background="@drawable/bg_pad_action"
+                android:text="@string/pad_enable"
+                android:textColor="@color/rv_bg"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/pad_pairing"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/pad_bonded"
+                    android:textColor="@color/rv_tx2" />
+
+                <Button
+                    android:id="@+id/pad_refresh"
+                    style="@style/PadButton"
+                    android:text="@string/pad_refresh" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/pad_devices"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </LinearLayout>
+    </ScrollView>
+
+    <LinearLayout
+        android:id="@+id/pad_controls"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingHorizontal="16dp"
+        android:splitMotionEvents="true"
+        android:visibility="gone">
+
+        <com.remotevoice.app.TouchSurface
+            android:id="@+id/pad_surface"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_card"
+            android:contentDescription="@string/pad_gesture_label"
+            android:gravity="center"
+            android:lineSpacingExtra="8dp"
+            android:text="@string/pad_help"
+            android:textColor="@color/rv_tx2"
+            android:textSize="14sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal"
+            android:splitMotionEvents="true">
+
+            <Button
+                android:id="@+id/pad_left"
+                style="@style/PadKey"
+                android:text="@string/pad_left" />
+
+            <Button
+                android:id="@+id/pad_right"
+                style="@style/PadKey"
+                android:layout_marginStart="8dp"
+                android:text="@string/pad_right" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/pad_speed"
+                android:textColor="@color/rv_tx2" />
+
+            <SeekBar
+                android:id="@+id/pad_speed"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:contentDescription="@string/pad_speed"
+                android:max="7"
+                android:progress="3" />
+
+            <CheckBox
+                android:id="@+id/pad_reverse"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:text="@string/pad_reverse"
+                android:textColor="@color/rv_tx" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

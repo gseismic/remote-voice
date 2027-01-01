@@ -11,8 +11,8 @@ android {
         applicationId = "com.remotevoice.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.2.3"
+        versionCode = 6
+        versionName = "0.3.0"
         buildFeatures {
             buildConfig = true
         }
@@ -37,4 +37,5 @@ android {
 // 主体保持零第三方依赖；唯一例外 zxing core（纯 Java、无传递依赖）用于扫码配对的 QR 解码
 dependencies {
     implementation("com.google.zxing:core:3.5.3")
+    testImplementation("junit:junit:4.13.2")
 }

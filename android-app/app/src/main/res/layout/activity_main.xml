@@ -90,59 +90,77 @@
             android:tint="@color/rv_tx2" />
     </LinearLayout>
 
-    <!-- 状态胶囊：点按连接/停止/重试 -->
     <LinearLayout
-        android:id="@+id/status_capsule"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="22dp"
+        android:layout_marginHorizontal="22dp"
         android:layout_marginTop="14dp"
-        android:layout_marginEnd="22dp"
-        android:background="@drawable/bg_capsule"
-        android:foreground="?android:attr/selectableItemBackground"
         android:gravity="center_vertical"
-        android:minHeight="52dp"
-        android:orientation="horizontal"
-        android:paddingStart="17dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="10dp">
+        android:orientation="horizontal">
 
-        <View
-            android:id="@+id/led"
-            android:layout_width="9dp"
-            android:layout_height="9dp"
-            android:layout_marginEnd="11dp"
-            android:background="@drawable/bg_led" />
-
+        <!-- 状态胶囊：点按连接/停止/重试 -->
         <LinearLayout
+            android:id="@+id/status_capsule"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:orientation="vertical">
+            android:background="@drawable/bg_capsule"
+            android:foreground="?android:attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:minHeight="52dp"
+            android:orientation="horizontal"
+            android:paddingStart="17dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="10dp">
 
-            <TextView
-                android:id="@+id/text_status"
+            <View
+                android:id="@+id/led"
+                android:layout_width="9dp"
+                android:layout_height="9dp"
+                android:layout_marginEnd="11dp"
+                android:background="@drawable/bg_led" />
+
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:ellipsize="middle"
-                android:singleLine="true"
-                android:text="@string/status_default"
-                android:textColor="@color/rv_tx"
-                android:textSize="13.5sp"
-                android:textStyle="bold" />
+                android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/text_sub"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:ellipsize="middle"
-                android:fontFamily="monospace"
-                android:singleLine="true"
-                android:textColor="@color/rv_tx2"
-                android:textSize="10.5sp" />
+                <TextView
+                    android:id="@+id/text_status"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="middle"
+                    android:singleLine="true"
+                    android:text="@string/status_default"
+                    android:textColor="@color/rv_tx"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/text_sub"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="middle"
+                    android:fontFamily="monospace"
+                    android:singleLine="true"
+                    android:textColor="@color/rv_tx2"
+                    android:textSize="10.5sp" />
+            </LinearLayout>
         </LinearLayout>
+
+        <Button
+            android:id="@+id/btn_touchpad"
+            android:layout_width="80dp"
+            android:layout_height="52dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_iconbtn"
+            android:drawableTop="@drawable/ic_touchpad"
+            android:paddingVertical="4dp"
+            android:text="@string/pad_title"
+            android:textColor="@color/rv_tx"
+            android:textSize="13sp" />
     </LinearLayout>
 
     <!-- 中央态区：大字 / 转圈 / 波形+计时+帧数 / 错误面板 -->

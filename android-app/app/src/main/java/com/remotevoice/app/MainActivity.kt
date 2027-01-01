@@ -105,6 +105,14 @@ class MainActivity : Activity() {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
 
+        findViewById<View>(R.id.btn_touchpad).setOnClickListener {
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                startActivity(Intent(this, TouchpadActivity::class.java))
+            } else {
+                Toast.makeText(this, "蓝牙触摸板需要 Android 9 或更高版本", Toast.LENGTH_LONG).show()
+            }
+        }
+
         // 左右滑动切换已连接的电脑（零依赖：GestureDetector fling）
         gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             private var swipeRevision = -1L
