@@ -132,6 +132,13 @@ impl Session {
             return;
         };
         let drops = q.dropped_frames;
+        if !cfg!(target_os = "macos") {
+            let excess = (q.samples.len() + bytes.len() / 2).saturating_sub(MAX_PENDING);
+            if excess > 0 {
+                q.samples.drain(..excess);
+                self.stats.dropped_frames += 1;
+            }
+        }
         q.enqueue(bytes);
         self.stats.frames += 1;
         self.stats.bytes += bytes.len() as u64;
@@ -141,6 +148,10 @@ impl Session {
     fn feed(&mut self, bytes: &[u8], now: Instant) -> Result<(), AudioError> {
         if !self.bridged || self.closed {
             return Ok(());
+        }
+        if !cfg!(target_os = "macos") && bytes.len() / 2 > MAX_PENDING {
+            self.status.invalid_frames += 1;
+            return Err(AudioError::InvalidFrame);
         }
         if let Err(error) = validate_pcm(bytes) {
             self.status.invalid_frames += 1;
@@ -176,7 +187,9 @@ impl Session {
         self.status.code = "";
         self.error.clear();
         self.status.input_label = if let Ok(Some(route)) = self.target.saved() {
-            route.input_id.map(|_| name.clone())
+            route
+                .input_label
+                .or_else(|| route.input_id.map(|_| name.clone()))
         } else {
             (name == "BlackHole 2ch").then(|| name.clone())
         };
@@ -330,10 +343,27 @@ struct Output {
     sink: CpalSink,
     name: String,
     opened: Instant,
+    #[cfg(target_os = "linux")]
+    pulse: Option<linux::Stream>,
 }
 
 impl Output {
     fn open(revision: u64, target: Target) -> Result<Self, AudioError> {
+        #[cfg(target_os = "linux")]
+        if target.saved()?.is_some_and(|r| r.kind == "managed") {
+            let sink = CpalSink::for_target(target);
+            if let Ok(mut queue) = sink.queue.lock() {
+                queue.startup_remaining = STARTUP_SAMPLES;
+            }
+            let pulse = linux::Stream::open(sink.queue.clone())?;
+            return Ok(Self {
+                revision,
+                sink,
+                name: "Remote Voice Output".into(),
+                opened: Instant::now(),
+                pulse: Some(pulse),
+            });
+        }
         let device = target.device()?;
         let name = device
             .description()
@@ -347,9 +377,15 @@ impl Output {
             sink,
             name,
             opened: Instant::now(),
+            #[cfg(target_os = "linux")]
+            pulse: None,
         })
     }
     fn check(&self, now: Instant, meter: bool) -> Result<(bool, u16), AudioError> {
+        #[cfg(target_os = "linux")]
+        if let Some(stream) = &self.pulse {
+            stream.pump()?;
+        }
         if let Some(error) = self.sink.last_error() {
             return Err(AudioError::Device(error));
         }
@@ -436,6 +472,7 @@ fn run(shared: Arc<Mutex<Session>>, notify: impl Fn()) {
             }
             let delay = match s.status.state {
                 "preparing" => Duration::from_millis(5),
+                "ready" if cfg!(target_os = "linux") => Duration::from_millis(4),
                 "ready" => Duration::from_millis(50),
                 _ => Duration::from_millis(250),
             };

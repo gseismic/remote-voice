@@ -62,7 +62,7 @@ impl Default for Capabilities {
         let mac = cfg!(target_os = "macos");
         Self {
             dictation_modes: if mac { &["hold", "double"] } else { &[] },
-            managed_microphone: false,
+            managed_microphone: cfg!(target_os = "linux"),
             tray: if mac { "unavailable" } else { "unsupported" },
             keep_awake: if mac { "idle" } else { "unsupported" },
         }
@@ -461,6 +461,8 @@ impl AppController {
         self.stop_client();
         self.injector.release();
         self.release_idle_sleep_guard();
+        #[cfg(target_os = "linux")]
+        audio::linux::disable();
     }
 
     /// 按连接状态同步空闲睡眠断言：连接活跃时获取，停止/致命错误时释放。
@@ -599,6 +601,13 @@ impl AppController {
             };
         let dictation_changed = dictation_enabled != current_state.dictation_enabled
             || dictation_mode != current_state.dictation_mode;
+        #[cfg(target_os = "linux")]
+        let creating = selection.as_ref().is_some_and(|r| r.kind == "managed");
+        #[cfg(target_os = "linux")]
+        if creating {
+            audio::linux::enable(&self.config_dir)
+                .map_err(|e| CommandError::new("module_failed", e.to_string()))?;
+        }
         let change = {
             let mut config = self
                 .config
@@ -627,8 +636,13 @@ impl AppController {
             next.auto_reconnect = auto_reconnect;
             next.dictation_enabled = dictation_enabled;
             next.dictation_mode = dictation_mode.clone();
-            config::save_to(&self.config_dir.join("config.json"), &next)
-                .map_err(|error| CommandError::new("config-write", error.to_string()))?;
+            if let Err(error) = config::save_to(&self.config_dir.join("config.json"), &next) {
+                #[cfg(target_os = "linux")]
+                if creating && !managed(&config) {
+                    audio::linux::disable();
+                }
+                return Err(CommandError::new("config-write", error.to_string()));
+            }
             *config = next;
             change
         };
@@ -1110,6 +1124,15 @@ impl AppController {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn managed(cfg: &AppConfig) -> bool {
+    audio_target(cfg)
+        .saved()
+        .ok()
+        .flatten()
+        .is_some_and(|r| r.kind == "managed")
+}
+
 fn audio_target(config: &AppConfig) -> Target {
     Target {
         legacy: config.audio_device.clone(),
@@ -1276,12 +1299,70 @@ pub fn list_audio_routes(state: State<'_, Arc<AppController>>) -> Result<Catalog
     state.list_audio_routes()
 }
 
+/// 只撤销本机虚拟设备授权，保持手机配对和连接开关。
+#[tauri::command]
+pub fn disable_microphone(state: State<'_, Arc<AppController>>) -> Result<AppState, CommandError> {
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = state;
+        Err(CommandError::new("unsupported", "当前平台没有自管麦克风"))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _guard = state
+            .lifecycle_lock
+            .lock()
+            .map_err(|_| CommandError::new("lifecycle-lock", "连接状态不可用"))?;
+        let target = {
+            let mut config = state
+                .config
+                .lock()
+                .map_err(|_| CommandError::new("config-lock", "配置不可用"))?;
+            if !managed(&config) {
+                return state.snapshot();
+            }
+            let mut next = config.clone();
+            next.audio_route = Some(serde_json::json!({"kind":"unconfigured","version":1}));
+            next.audio_device.clear();
+            config::save_to(&state.config_dir.join("config.json"), &next)
+                .map_err(|e| CommandError::new("config-write", e.to_string()))?;
+            *config = next;
+            audio_target(&config)
+        };
+        if let Some(output) = state.current_output() {
+            output.switch(target);
+        }
+        audio::linux::disable();
+        state.update_state(|s| {
+            state.injector.release();
+            s.double_started = false;
+            s.audio_device.clear();
+            s.audio = AudioState::default();
+            s.audio_error.clear();
+        });
+        state.refresh_audio();
+        state.snapshot()
+    }
+}
+
 #[tauri::command]
 pub fn retry_audio(state: State<'_, Arc<AppController>>) -> Result<AppState, CommandError> {
     let _guard = state
         .lifecycle_lock
         .lock()
         .map_err(|_| CommandError::new("lifecycle-lock", "连接状态不可用"))?;
+    #[cfg(target_os = "linux")]
+    if state.config.lock().is_ok_and(|cfg| managed(&cfg)) {
+        audio::linux::enable(&state.config_dir)
+            .map_err(|e| CommandError::new("module_failed", e.to_string()))?;
+        if state.current_output().is_none() {
+            state.update_state(|s| {
+                s.audio_error.clear();
+                s.audio = AudioState::default();
+            });
+            return state.snapshot();
+        }
+    }
     let output = state
         .current_output()
         .ok_or_else(|| CommandError::new("audio-idle", "请先启动接收端"))?;
@@ -1369,6 +1450,20 @@ pub fn run_tauri() {
         .manage(controller)
         .setup(move |app| {
             setup_controller.attach_app(app.handle().clone());
+            #[cfg(target_os = "linux")]
+            if setup_controller
+                .config
+                .lock()
+                .is_ok_and(|cfg| managed(&cfg))
+            {
+                if let Err(error) = audio::linux::enable(&setup_controller.config_dir) {
+                    setup_controller.update_state(|s| {
+                        s.audio_error = error.to_string();
+                        s.audio.state = "blocked";
+                        s.audio.code = "module_failed";
+                    });
+                }
+            }
             #[cfg(target_os = "macos")]
             match tray::setup(app) {
                 Ok(()) => {
@@ -1413,6 +1508,7 @@ pub fn run_tauri() {
             list_audio_devices,
             list_audio_routes,
             retry_audio,
+            disable_microphone,
             clear_history,
             clear_server_trust,
             release_fn,

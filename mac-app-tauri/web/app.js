@@ -134,6 +134,8 @@ function selectedRoute() {
 
 function updateRouteButton() {
   const route = selectedRoute();
+  setText($("apply-audio"),route?.kind==="managed" ? "创建并自动启用" : "使用此设备");
+  $("disable-mic").hidden = !catalog.routes.some((r) => r.current && r.kind==="managed");
   $("apply-audio").disabled = applyingRoute || !route?.available || route.current;
 }
 
@@ -162,7 +164,7 @@ function renderRouteStatus() {
   const input = audio.input_label || current?.input_label;
   const output = audio.output_label || current?.label;
   const guidance = input ? "会议软件请选择 " + input : "请在目标应用确认输入";
-  setText($("audio-input"), output ? "写入 " + output + " · " + guidance : "选择设备后点击“使用此设备”");
+  setText($("audio-input"), output ? "写入 " + output + " · " + guidance : state.capabilities.managed_microphone ? "选择 Remote Voice Mic 后创建本机虚拟麦克风" : "选择设备后点击“使用此设备”");
   $("retry-audio").hidden = !["blocked", "retrying"].includes(audio.state);
 }
 
@@ -170,7 +172,8 @@ async function applyRoute() {
   const route = selectedRoute();
   if (!route?.available || applyingRoute || route.current) return;
   const warning = route.needs_confirmation ? "该设备可能直接外放手机声音。" : "";
-  const message = warning + "更换设备会中断本次输出，之后的声音将转到“" + route.label + "”。确认使用？";
+  const message = route.kind==="managed" ?
+    "在当前用户的音频服务中创建 Remote Voice Mic，并在以后启动时自动创建？退出时会移除本应用创建的设备，不会代为允许远程语音。" : warning + "更换设备会中断本次输出，之后的声音将转到“" + route.label + "”。确认使用？";
   if (!window.confirm(message)) return;
   applyingRoute = true;
   updateRouteButton();
@@ -709,6 +712,10 @@ function bindEvents() {
     runAction(() => call("disconnect"), null));
   $("audio-device").addEventListener("change", updateRouteButton);
   $("apply-audio").addEventListener("click", applyRoute);
+  $("disable-mic").addEventListener("click", async () => {
+    if (!window.confirm("移除 Remote Voice Mic 并停止自动创建？使用它的会议软件可能切回默认麦克风。")) return;
+    if (await runAction(() => call("disable_microphone"), "已关闭自动创建")) await refreshAudioDevices(true);
+  });
   $("retry-audio").addEventListener("click", () => runAction(() => call("retry_audio"), null));
   $("refresh-audio").addEventListener("click", () => refreshAudioDevices(false));
   $("clear-history").addEventListener("click", () =>

@@ -7,11 +7,14 @@ use serde_json::Value;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Route {
     version: u8,
-    kind: String,
+    pub kind: String,
     backend: String,
     output_id: String,
     pub(super) input_id: Option<String>,
     pub display_name: String,
+    /// Windows 的录音端与写入端名称不同。旧的 Mac 路由缺省为同名。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_label: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -27,15 +30,28 @@ impl Target {
         };
         if raw.get("kind").and_then(Value::as_str) == Some("unconfigured") {
             return Err(AudioError::Route(
-                "请选择虚拟输出设备并点击“使用此设备”".into(),
+                match std::env::consts::OS {
+                    "linux" => "请选择 Remote Voice Mic 并点击“创建并自动启用”",
+                    "windows" => "请选择 CABLE Input，未安装时请先安装 VB-CABLE 并重启",
+                    _ => "请选择虚拟输出设备并点击“使用此设备”",
+                }
+                .into(),
             ));
         }
         let invalid = || AudioError::Route("音频路由无效，请重新选择".into());
         let route: Route = serde_json::from_value(raw.clone()).map_err(|_| invalid())?;
         if route.version != 1
-            || route.backend != "coreaudio"
             || route.output_id.is_empty()
-            || !matches!(route.kind.as_str(), "recommended" | "selected")
+            || !match (
+                std::env::consts::OS,
+                route.backend.as_str(),
+                route.kind.as_str(),
+            ) {
+                ("macos", "coreaudio", "recommended" | "selected")
+                | ("windows", "wasapi", "recommended" | "selected") => true,
+                ("linux", "pulse", "managed") => route.output_id == "remote-voice-managed",
+                _ => false,
+            }
         {
             return Err(invalid());
         }
@@ -43,13 +59,13 @@ impl Target {
     }
 
     pub fn device(&self) -> Result<cpal::Device, AudioError> {
-        if !cfg!(target_os = "macos") {
-            return Err(AudioError::Route(
-                "当前平台尚未提供已验证的虚拟麦克风路由".into(),
-            ));
-        }
         if let Some(saved) = self.saved()? {
             return find_saved(&saved, enumerate()?);
+        }
+        if !cfg!(target_os = "macos") {
+            return Err(AudioError::Missing(
+                "请先选择虚拟麦克风。Windows 需要安装 VB-CABLE 并启用两端".into(),
+            ));
         }
         let (route, device) = legacy_output(
             enumerate()?
@@ -89,7 +105,9 @@ fn find_saved<T>(saved: &Route, devices: Vec<(Route, T)>) -> Result<T, AudioErro
 }
 
 fn enumerate() -> Result<Vec<(Route, cpal::Device)>, AudioError> {
-    // Linux 不能把任意 ALSA 输出当作虚拟路由，Windows 待 WASAPI 双端识别。
+    if cfg!(target_os = "windows") {
+        return windows_devices();
+    }
     if !cfg!(target_os = "macos") {
         return Ok(vec![]);
     }
@@ -118,6 +136,7 @@ fn enumerate() -> Result<Vec<(Route, cpal::Device)>, AudioError> {
                 backend: "coreaudio".into(),
                 output_id: id.to_string(),
                 input_id: standard.then(|| id.to_string()),
+                input_label: standard.then(|| desc.name().to_owned()),
                 display_name: desc.name().to_owned(),
             },
             device,
@@ -138,7 +157,76 @@ fn enumerate() -> Result<Vec<(Route, cpal::Device)>, AudioError> {
     Ok(devices)
 }
 
+/// 只识别标准单线缆，A/B、改名和厂商信息缺失都不自动建立两端关系。
+fn vb_standard(name: &str, driver: Option<&str>, endpoint: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    let driver = driver.unwrap_or_default().to_ascii_lowercase();
+    (name == endpoint || name.starts_with(&format!("{endpoint} (")))
+        && (name.contains("vb-audio virtual cable") || driver == "vb-audio virtual cable")
+}
+
+fn windows_devices() -> Result<Vec<(Route, cpal::Device)>, AudioError> {
+    let host = cpal::default_host();
+    let mut inputs = Vec::new();
+    for device in host.input_devices().map_err(device_error)? {
+        let (Ok(id), Ok(desc)) = (device.id(), device.description()) else {
+            continue;
+        };
+        if vb_standard(desc.name(), desc.driver(), "cable output") {
+            inputs.push((id.to_string(), desc.name().to_owned()));
+        }
+    }
+    let mut outputs = Vec::new();
+    for device in host.output_devices().map_err(device_error)? {
+        let (Ok(id), Ok(desc)) = (device.id(), device.description()) else {
+            continue;
+        };
+        if id.id().is_empty() || desc.name().trim().is_empty() || desc.name().chars().count() > 128
+        {
+            continue;
+        }
+        let standard = vb_standard(desc.name(), desc.driver(), "cable input");
+        outputs.push((
+            Route {
+                version: 1,
+                backend: "wasapi".into(),
+                kind: "selected".into(),
+                output_id: id.to_string(),
+                display_name: desc.name().to_owned(),
+                input_id: None,
+                input_label: None,
+            },
+            device,
+            standard,
+        ));
+    }
+    let unique =
+        outputs.iter().filter(|(_, _, standard)| *standard).count() == 1 && inputs.len() == 1;
+    Ok(outputs
+        .into_iter()
+        .map(|(mut route, device, standard)| {
+            if standard && unique {
+                route.kind = "recommended".into();
+                route.input_id = Some(inputs[0].0.clone());
+                route.input_label = Some(inputs[0].1.clone());
+            }
+            (route, device)
+        })
+        .collect())
+}
+
 pub(crate) fn probe() -> Result<Vec<Route>, AudioError> {
+    if cfg!(target_os = "linux") {
+        return Ok(vec![Route {
+            version: 1,
+            backend: "pulse".into(),
+            kind: "managed".into(),
+            output_id: "remote-voice-managed".into(),
+            display_name: "Remote Voice Mic".into(),
+            input_id: Some("remote-voice-managed-mic".into()),
+            input_label: Some("Remote Voice Mic".into()),
+        }]);
+    }
     Ok(enumerate()?.into_iter().map(|(route, _)| route).collect())
 }
 
@@ -200,7 +288,7 @@ impl Catalog {
                     label,
                     kind: r.kind.clone(),
                     available: unique,
-                    input_label: r.input_id.as_ref().map(|_| r.display_name.clone()),
+                    input_label: r.input_label.clone(),
                     needs_confirmation: r.kind != "recommended",
                     current: unique
                         && current.as_ref().is_some_and(|saved| {
@@ -252,6 +340,7 @@ mod tests {
             backend: "coreaudio".into(),
             output_id: id.into(),
             input_id: None,
+            input_label: None,
             display_name: "同名".into(),
         }
     }

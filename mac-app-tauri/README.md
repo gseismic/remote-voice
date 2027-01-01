@@ -99,3 +99,8 @@ scripts/test-desktop-baseline.sh --blackhole   # macOS 唯一的 BlackHole 2ch�
 「刷新音频设备」只更新列表。「重试音频」只重开当前故障路由，不重新配对。切换期间丢弃旧帧，听写等松手再按。电平表示输出回调实际消费的样本，会议软件能否录到还要看输入选择。
 
 在空闲 Mac 上可从 `mac-app-tauri/src-tauri` 执行 `cargo test --locked --lib audio::desktop::blackhole_worker_silent_start_stop -- --exact --ignored`。该项通过正式工作线程连续打开和停止两次，只写静音。上面的合成回录基准单独验证波形。
+
+### Linux 与 Windows 开发版音频
+
+- Linux 编译需要 `libpulse-dev`、`pkg-config` 和 C 编译器。请在普通用户的本机音频会话中选择 Remote Voice Mic，点击「创建并自动启用」。会议软件选 Remote Voice Mic。关闭远程语音只停流。「移除麦克风」撤销本地授权，退出时也会回收本次创建的设备。若服务创建新设备时会改选默认输入，请先在系统中明确选择原有默认设备。PipeWire 兼容服务须单独验收。
+- Windows 需自行安装 VB-CABLE。接收端选择 CABLE Input，会议软件选择 CABLE Output。缺少完整组合时检查两端已启用并刷新。手选普通播放设备可能直接外放。应用不安装驱动或改变默认设备。

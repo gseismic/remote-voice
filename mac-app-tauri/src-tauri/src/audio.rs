@@ -1,4 +1,6 @@
 pub(crate) mod desktop;
+#[cfg(target_os="linux")]
+pub(crate) mod linux;
 pub(crate) mod routes;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, Stream};
@@ -393,19 +395,19 @@ pub fn list_output_devices() -> Result<Vec<String>, AudioError> {
         })
 }
 
-fn fill_i16(data: &mut [i16], channels: usize, queue: &Arc<Mutex<QueueState>>) {
+fn fill_i16(data: &mut [i16], channels: usize, queue: &Mutex<QueueState>) {
     fill(data, channels, queue, |sample| sample);
 }
 
-fn fill_i32(data: &mut [i32], channels: usize, queue: &Arc<Mutex<QueueState>>) {
+fn fill_i32(data: &mut [i32], channels: usize, queue: &Mutex<QueueState>) {
     fill(data, channels, queue, |sample| (sample as i32) << 16);
 }
 
-fn fill_f32(data: &mut [f32], channels: usize, queue: &Arc<Mutex<QueueState>>) {
+fn fill_f32(data: &mut [f32], channels: usize, queue: &Mutex<QueueState>) {
     fill(data, channels, queue, |sample| sample as f32 / 32_768.0);
 }
 
-fn fill<T, F>(data: &mut [T], channels: usize, queue: &Arc<Mutex<QueueState>>, convert: F)
+fn fill<T, F>(data: &mut [T], channels: usize, queue: &Mutex<QueueState>, convert: F)
 where
     T: Copy + Default,
     F: Fn(i16) -> T,

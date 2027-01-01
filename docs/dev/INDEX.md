@@ -379,3 +379,6 @@
 
 - **2027-01-01 08:20** | [PLAN-057-audio-routing.md](PLAN-057-audio-routing.md) → [PLAN-057-audio-routing-OUTCOME.md](PLAN-057-audio-routing-OUTCOME.md)
   实施阶段 B 路由目录、稳定标识、工作线程、受控重试、实际电平和双击串行取消。实体 Mac 的 BlackHole 工作线程静音开停通过，新包完整回归待测。
+
+- **2027-01-01 08:28** | [PLAN-058-native-audio.md](PLAN-058-native-audio.md) → [PLAN-058-native-audio-OUTCOME.md](PLAN-058-native-audio-OUTCOME.md)
+  完成 Linux 自管麦克风和 libpulse 定向播放、Windows WASAPI 双端目录。Linux 原生编译和隔离回调检查通过，Windows 与 PipeWire 待原生验收。
