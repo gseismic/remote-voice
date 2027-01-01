@@ -13,7 +13,7 @@ pub fn personal(server: &str) -> bool {
 }
 
 pub const DEFAULT_PORT: u16 = 9432;
-pub const DEFAULT_AUDIO_DEVICE: &str = "BlackHole";
+pub const DEFAULT_AUDIO_DEVICE: &str = if cfg!(target_os = "macos") { "BlackHole" } else { "" };
 pub const DEFAULT_DICTATION_MODE: &str = "hold";
 
 #[derive(Debug, Error)]
@@ -65,7 +65,7 @@ impl Default for AppConfig {
             auto_reconnect: true,
             fingerprints: BTreeMap::new(),
             perm_in_keychain: false,
-            dictation_enabled: true,
+            dictation_enabled: cfg!(target_os = "macos"),
             dictation_mode: DEFAULT_DICTATION_MODE.to_string(),
             legacy_fingerprint: String::new(),
             legacy_regkey: String::new(),
@@ -346,7 +346,7 @@ mod tests {
     fn dictation_defaults_to_hold_and_keeps_explicit_settings() {
         // 旧配置缺少联动字段时默认按住，用户主动关闭或选择双击的设置仍生效。
         let defaulted: AppConfig = serde_json::from_str(r#"{"server":"localhost:9432"}"#).unwrap();
-        assert!(defaulted.dictation_enabled);
+        assert_eq!(defaulted.dictation_enabled, cfg!(target_os = "macos"));
         assert_eq!(defaulted.dictation_mode, "hold");
 
         let saved: AppConfig =

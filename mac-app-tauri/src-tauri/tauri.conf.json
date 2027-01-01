@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Remote Voice / Mac",
+        "title": "Remote Voice / 桌面接收端",
         "width": 560,
         "height": 860,
         "minWidth": 440,

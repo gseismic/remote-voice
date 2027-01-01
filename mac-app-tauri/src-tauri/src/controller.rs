@@ -42,8 +42,53 @@ pub struct UiEvent {
     pub message: String,
 }
 
+/// 系统能力和实际资源状态。前端不猜平台，也不把空实现当作可用服务。
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Capabilities {
+    /// 空列表表示只传音，不提供按键或辅助功能操作。
+    pub dictation_modes: &'static [&'static str],
+    /// 能否由本程序创建和清理虚拟麦克风。
+    pub managed_microphone: bool,
+    /// 菜单栏入口实际创建成功后才标记可用。
+    pub tray: &'static str,
+    /// 电源锁按实际获取结果区分空闲、持有和失败。
+    pub keep_awake: &'static str,
+}
+
+impl Default for Capabilities {
+    fn default() -> Self {
+        let mac = cfg!(target_os = "macos");
+        Self {
+            dictation_modes: if mac { &["hold", "double"] } else { &[] },
+            managed_microphone: false,
+            tray: if mac { "unavailable" } else { "unsupported" },
+            keep_awake: if mac { "idle" } else { "unsupported" },
+        }
+    }
+}
+
+fn require_fn() -> Result<(), CommandError> {
+    if cfg!(target_os = "macos") {
+        Ok(())
+    } else {
+        Err(CommandError::new("unsupported", "当前平台不支持 Fn 联动"))
+    }
+}
+
+fn platform_label() -> &'static str {
+    match std::env::consts::OS {
+        "macos" => "Mac",
+        "windows" => "Windows",
+        "linux" => "Linux",
+        _ => "电脑",
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AppState {
+    /// 同一进程内的状态版本，防止旧命令结果覆盖后到的新事件。
+    pub revision: u64,
+    pub capabilities: Capabilities,
     pub status: String,
     pub detail: String,
     /// fatal 事件的机器可读代码（如 cert-changed）；前端据此渲染专用恢复 UI
@@ -74,6 +119,8 @@ pub struct AppState {
 impl AppState {
     fn from_config(config: &AppConfig, password_set: bool) -> Self {
         Self {
+            revision: 0,
+            capabilities: Capabilities::default(),
             status: "stopped".to_string(),
             detail: String::new(),
             fatal_code: String::new(),
@@ -109,7 +156,10 @@ impl AppState {
         self.talking = on;
         let mode = InjectMode::parse(&self.dictation_mode);
         let retry_release = !on && mode == InjectMode::Hold && self.fn_held;
-        (self.dictation_enabled && (changed || retry_release)).then_some(mode)
+        (self.dictation_enabled
+            && self.capabilities.dictation_modes.contains(&self.dictation_mode.as_str())
+            && (changed || retry_release))
+            .then_some(mode)
     }
 }
 
@@ -253,7 +303,7 @@ impl AppController {
         };
         let registration = Registration {
             name: if state.personal && state.name.trim().is_empty() {
-                format!("Mac {}", &device_id[5..11])
+                format!("{} {}", platform_label(), &device_id[5..11])
             } else {
                 state.name.clone()
             },
@@ -365,9 +415,12 @@ impl AppController {
     }
 
     /// 按连接状态同步空闲睡眠断言：连接活跃时获取，停止/致命错误时释放。
-    fn sync_idle_sleep_guard(&self, status: &str) {
-        let want = status_keeps_awake(status);
+    fn sync_idle_sleep_guard(&self) {
         let Ok(mut guard) = self.idle_sleep_guard.lock() else {
+            return;
+        };
+        // 取得电源锁后再读取当前状态，过期通知不能重新申请已释放的断言。
+        let Ok(want) = self.state.lock().map(|state| status_keeps_awake(&state.status)) else {
             return;
         };
         if want && guard.is_none() {
@@ -375,9 +428,21 @@ impl AppController {
                 Ok(acquired) => *guard = Some(acquired),
                 Err(error) => eprintln!("阻止系统空闲休眠失败：{error}"),
             }
-        } else if !want && guard.is_some() {
+        } else if !want {
             *guard = None;
         }
+        let power = if !want {
+            "idle"
+        } else if guard.is_some() {
+            "active"
+        } else {
+            "unavailable"
+        };
+        self.update_state(|state| {
+            if status_keeps_awake(&state.status) == want {
+                state.capabilities.keep_awake = power;
+            }
+        });
     }
 
     fn release_idle_sleep_guard(&self) {
@@ -404,7 +469,9 @@ impl AppController {
                 "设备名不能超过 128 个字符",
             ));
         }
-        if audio_device.trim().is_empty() || audio_device.chars().count() > 128 {
+        if (cfg!(target_os = "macos") && audio_device.trim().is_empty())
+            || audio_device.chars().count() > 128
+        {
             return Err(CommandError::new("invalid-audio-device", "音频设备名无效"));
         }
         if dictation_mode != "hold" && dictation_mode != "double" {
@@ -425,6 +492,12 @@ impl AppController {
         let server = server.trim().to_string();
         let name = name.trim().to_string();
         let audio_device = audio_device.trim().to_string();
+        // 隐藏的偏好不能被旧页面提交的默认值覆盖。
+        let (dictation_enabled, dictation_mode) = if current_state.capabilities.dictation_modes.is_empty() {
+            (current_state.dictation_enabled, current_state.dictation_mode.clone())
+        } else {
+            (dictation_enabled, dictation_mode)
+        };
         {
             let mut config = self
                 .config
@@ -833,20 +906,21 @@ impl AppController {
         if *state == before {
             return;
         }
+        state.revision = before.revision.saturating_add(1);
         let status_changed = state.status != before.status;
         let snapshot = state.clone();
         drop(state);
-        if status_changed {
-            self.sync_idle_sleep_guard(&snapshot.status);
+        let app = self.app.lock().ok().and_then(|app| app.clone());
+        if let Some(app) = app {
+            #[cfg(target_os = "macos")]
+            if tray::status_text(&before) != tray::status_text(&snapshot) {
+                tray::refresh_status(&app);
+            }
+            let _ = app.emit("app-state", snapshot);
         }
-        let Some(app) = self.app.lock().ok().and_then(|app| app.clone()) else {
-            return;
-        };
-        #[cfg(target_os = "macos")]
-        if tray::status_text(&before) != tray::status_text(&snapshot) {
-            tray::refresh_status(&app);
+        if status_changed && cfg!(target_os = "macos") {
+            self.sync_idle_sleep_guard();
         }
-        let _ = app.emit("app-state", snapshot);
     }
 }
 
@@ -993,6 +1067,7 @@ pub fn list_audio_devices(
 
 #[tauri::command]
 pub fn release_fn(state: State<'_, Arc<AppController>>) -> Result<AppState, CommandError> {
+    require_fn()?;
     state.manual_release()?;
     state.snapshot()
 }
@@ -1001,6 +1076,7 @@ pub fn release_fn(state: State<'_, Arc<AppController>>) -> Result<AppState, Comm
 pub fn request_fn_accessibility(
     state: State<'_, Arc<AppController>>,
 ) -> Result<AppState, CommandError> {
+    require_fn()?;
     request_accessibility();
     state.refresh_fn_accessibility();
     state.snapshot()
@@ -1010,6 +1086,7 @@ pub fn request_fn_accessibility(
 pub fn open_fn_accessibility(
     state: State<'_, Arc<AppController>>,
 ) -> Result<AppState, CommandError> {
+    require_fn()?;
     #[cfg(target_os = "macos")]
     {
         use std::{ffi::OsStr, process::Command};
@@ -1061,8 +1138,9 @@ pub fn run_tauri() {
         .setup(move |app| {
             setup_controller.attach_app(app.handle().clone());
             #[cfg(target_os = "macos")]
-            if let Err(error) = tray::setup(app) {
-                setup_controller.add_event("warning", format!("菜单栏入口创建失败 · {error}"));
+            match tray::setup(app) {
+                Ok(()) => setup_controller.update_state(|state| state.capabilities.tray = "available"),
+                Err(error) => setup_controller.add_event("warning", format!("菜单栏入口创建失败 · {error}")),
             }
             // 物理 Fn 抬起即可手动放下悬空的模拟 Fn；失败仅提示（界面按钮仍可用）
             if let Err(message) = install_fn_release_tap(Arc::clone(&setup_controller.injector)) {
@@ -1133,6 +1211,8 @@ mod tests {
             }
             let controller = AppController::from_config(dir.path().to_owned(), config, None);
             controller.update_state(|state| {
+                // 用模拟能力检查两种按键模式，不向桌面发送事件。
+                state.capabilities.dictation_modes = &["hold", "double"];
                 state.status = "bridged".into();
                 assert_eq!(state.update_talking(true), Some(mode));
             });
@@ -1219,14 +1299,19 @@ mod tests {
         assert!(!holding());
         for status in ["connecting", "registered", "bridged", "reconnecting"] {
             controller.update_state(|state| state.status = status.into());
-            assert!(holding(), "{status} 应持有空闲睡眠断言");
+            let supported = cfg!(target_os = "macos");
+            assert_eq!(holding(), supported, "{status} 应与可用的系统实现一致");
+            assert_eq!(
+                controller.snapshot().unwrap().capabilities.keep_awake,
+                if supported { "active" } else { "unsupported" }
+            );
         }
         for status in ["stopped", "fatal"] {
             controller.update_state(|state| state.status = status.into());
             assert!(!holding(), "{status} 应释放空闲睡眠断言");
         }
         controller.update_state(|state| state.status = "bridged".into());
-        assert!(holding());
+        assert_eq!(holding(), cfg!(target_os = "macos"));
         controller.release_idle_sleep_guard();
         assert!(!holding());
     }

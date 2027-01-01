@@ -153,3 +153,38 @@ fn bridge_talk_and_audio_have_independent_state() {
     assert_eq!(snapshot().status, "stopped");
     assert!(ctl.idle_sleep_guard.lock().unwrap().is_none());
 }
+
+#[test]
+fn snapshot_versions_only_change_with_state_and_capabilities_are_real() {
+    // 初始拉取、重复通知和命令返回可并发，版本只随真实更新推进。
+    let dir = tempdir().unwrap();
+    let config = AppConfig {
+        dictation_enabled: true,
+        ..AppConfig::default()
+    };
+    let ctl = AppController::from_config(dir.path().into(), config, None);
+    let first = ctl.snapshot().unwrap();
+    ctl.update_state(|_| {});
+    assert_eq!(ctl.snapshot().unwrap(), first);
+    ctl.handle_relay_event(RelayEvent::PeerOnline);
+    let next = ctl.snapshot().unwrap();
+    assert!(next.revision > first.revision);
+    ctl.handle_relay_event(RelayEvent::PeerOnline);
+    assert_eq!(ctl.snapshot().unwrap(), next);
+    #[cfg(target_os = "macos")]
+    {
+        assert_eq!(next.capabilities.dictation_modes, ["hold", "double"]);
+        assert!(require_fn().is_ok());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        assert_eq!(require_fn().unwrap_err().code, "unsupported");
+        assert_eq!(next.capabilities.keep_awake, "unsupported");
+        assert_eq!(next.capabilities.tray, "unsupported");
+        assert!(next.capabilities.dictation_modes.is_empty());
+        ctl.handle_relay_event(RelayEvent::PeerTalking { on: true });
+        let on = ctl.snapshot().unwrap();
+        assert!(on.talking && !on.fn_held && on.dictation_enabled);
+        assert_eq!(on.events, first.events);
+    }
+}

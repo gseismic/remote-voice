@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#101311" />
-    <title>Remote Voice / Mac</title>
+    <title>Remote Voice / 桌面接收端</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
@@ -14,7 +14,7 @@
           <span class="brand-mark" aria-hidden="true">RV</span>
           <div>
             <p class="eyebrow">REMOTE VOICE</p>
-            <h1>Mac 接收端</h1>
+            <h1>桌面接收端</h1>
           </div>
         </div>
         <div class="status-cluster" id="status-cluster" data-status="stopped">
@@ -105,6 +105,7 @@
               </div>
             </div>
             <p class="audio-alert" id="audio-alert" hidden></p>
+            <p class="audio-alert" id="platform-alert" hidden></p>
           </section>
         </div>
 
@@ -122,8 +123,8 @@
           <p class="empty-state" id="empty-events">暂无事件</p>
           <div class="activity-metrics" aria-live="polite">
             <span><strong id="audio-frames">0</strong> 音频帧</span>
-            <span><strong id="audio-bytes">0 B</strong> 已接收</span>
-            <span><strong id="dropped-frames">0</strong> 丢弃</span>
+            <span><strong id="audio-bytes">0 B</strong> 已入队</span>
+            <span><strong id="dropped-frames">0</strong> 次溢出</span>
           </div>
         </section>
       </main>
@@ -154,7 +155,7 @@
           </label>
           <label class="field modal-span">
             <span>设备名（手机端看到的本机名字）</span>
-            <input id="device-name" type="text" placeholder="MacBook" autocomplete="organization" />
+            <input id="device-name" type="text" placeholder="例如 书房电脑" autocomplete="organization" />
           </label>
           <label class="field modal-span">
             <span id="password-field-label">服务器密码（至少 12 位；手机端输入它即可控制本机）</span>
@@ -166,7 +167,7 @@
           <span class="toggle-track" aria-hidden="true"></span>
           <span>断线自动重连</span>
         </label>
-        <div class="settings-fields dictation-fields">
+        <div class="settings-fields dictation-fields" id="dictation-fields" hidden>
           <label class="toggle-field modal-toggle">
             <input id="dictation-enabled" type="checkbox" checked />
             <span class="toggle-track" aria-hidden="true"></span>

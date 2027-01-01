@@ -187,3 +187,14 @@ fn a_small_underrun_is_not_a_new_utterance() {
     fill_i16(&mut out, 1, &queue);
     assert_eq!(out, [2; 512]);
 }
+
+#[test]
+fn legacy_route_never_uses_a_substring_or_first_duplicate() {
+    // 旧值为空、名称相似或重名都不能选到碰巧排第一的扬声器。
+    let devices = || [("BlackHole 16ch".into(), 1), ("BlackHole 2ch".into(), 2)].into_iter();
+    assert_eq!(legacy_output(devices(), "BlackHole", true).unwrap(), 2);
+    assert!(legacy_output(devices(), "BlackHole", false).is_err());
+    assert!(legacy_output(devices(), "", true).is_err());
+    assert!(legacy_output(devices(), "Hole", true).is_err());
+    assert!(legacy_output(devices().chain(devices()), "BlackHole 2ch", true).is_err());
+}

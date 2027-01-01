@@ -20,7 +20,7 @@ const statusDetail = {
   stopped: "等待连接",
   connecting: "正在连接中继服务",
   registered: "等待手机连接",
-  bridged: "音频正在转发",
+  bridged: "手机已连接",
   reconnecting: "网络暂时不可用",
   fatal: "请检查连接设置",
 };
@@ -33,11 +33,13 @@ const fallbackState = {
   personal: true,
   remote_allowed: false,
   name: "",
-  audio_device: "BlackHole",
+  revision: -1,
+  capabilities: { dictation_modes: [] },
+  audio_device: "",
   password_set: false,
   auto_reconnect: true,
   talking: false,
-  dictation_enabled: true,
+  dictation_enabled: false,
   dictation_mode: "hold",
   fn_accessibility_granted: true,
   fn_held: false,
@@ -126,18 +128,14 @@ function setText(element, value) {
 
 function renderAudioOptions() {
   const select = $("audio-device");
-  const current = state.audio_device || "BlackHole";
+  const current = state.audio_device || "";
   const values = [...new Set([current, ...audioDevices].filter(Boolean))];
   const signature = `${current}\u0000${values.join("\u0000")}`;
   if (signature === lastAudioOptionsSignature) return;
   lastAudioOptionsSignature = signature;
   select.replaceChildren();
-  if (!values.length) {
-    const option = new Option("暂无可用设备", "");
-    option.disabled = true;
-    select.add(option);
-    return;
-  }
+  // 没有已确认的输出时不能让浏览器自动选中第一台设备。
+  if (!current) select.add(new Option(values.length ? "请选择虚拟输出设备" : "暂无可用设备", ""));
   values.forEach((value) => select.add(new Option(value, value)));
   select.value = current;
 }
@@ -209,22 +207,35 @@ function renderRelayLine(status) {
   );
 }
 
-/** 装饰电平表 + 音频状态行（真振幅数据源为开放问题，当前装饰动画） */
+function supportsFn() {
+  return Boolean(state.capabilities?.dictation_modes?.length);
+}
+
+function renderCapabilities() {
+  $("dictation-fields").hidden = !supportsFn();
+  const warnings = [];
+  if (state.capabilities?.tray === "unavailable") warnings.push("菜单栏不可用，关闭窗口将退出");
+  if (state.capabilities?.keep_awake === "unavailable") warnings.push("无法阻止空闲休眠，连接可能中断");
+  const alert = $("platform-alert");
+  alert.hidden = !warnings.length;
+  setText(alert, warnings.join("。"));
+}
+
+/** 仅表示手机按住状态，不能据此判断目标应用已录到声音。 */
 function renderAudioMeter(status) {
   const meter = $("meter");
   const live = status === "bridged" && !state.audio_error;
-  const fnHeld = state.dictation_enabled && state.fn_accessibility_granted && state.fn_held;
-  $("fn-accessibility-hint").hidden = !state.dictation_enabled || state.fn_accessibility_granted;
+  const fnHeld = supportsFn() && state.fn_held;
+  $("fn-accessibility-hint").hidden = !supportsFn() || !state.dictation_enabled || state.fn_accessibility_granted;
   meter.classList.toggle("off", !live || !state.talking);
   let meterHtml;
   if (state.audio_error) {
     meterHtml = "音频输出异常（详见下方提示）";
   } else if (status === "bridged" && state.talking) {
-    meterHtml = fnHeld
-      ? "对端说话中 · <b>模拟 Fn</b> · <b>0 丢帧</b>"
-      : "对端说话中 · <b>0 丢帧</b>";
+    const overflows = Number(state.dropped_audio_frames || 0).toLocaleString("zh-CN");
+    meterHtml = `手机已按住${fnHeld ? " · <b>模拟 Fn</b>" : ""} · <b>队列溢出 ${overflows} 次</b>`;
   } else if (status === "bridged") {
-    meterHtml = "已就绪 · 按住手机按钮开始说话";
+    meterHtml = "手机已连接 · 按住手机按钮开始说话";
   } else if (statusIsConnected(status)) {
     meterHtml = "等待手机上线";
   } else {
@@ -239,6 +250,8 @@ function renderAudioMeter(status) {
 }
 
 function render(next) {
+  // 首次拉取和命令返回可能落后于事件。相同版本支持本地显隐切换。
+  if ((next.revision ?? -1) < state.revision) return;
   const previousStatus = state.status;
   state = { ...fallbackState, ...next };
   const status = state.status || "stopped";
@@ -275,7 +288,7 @@ function render(next) {
   $("clear-trust").hidden = personal;
   setText($("signal-title"), personal ? "远程语音" : "配对");
   if (personal) {
-    setText($("server-summary"), enabled ? "首次扫码配对，以后自动连接" : "手机可向本机传音并按设置联动 Fn");
+    setText($("server-summary"), enabled ? "首次扫码配对，以后自动连接" : "允许后，已配对手机可向本机传音");
     if (!enabled) setText($("connection-detail"), "已关闭 · 首次允许后用手机扫码");
     if (!enabled || (status === "bridged" && previousStatus !== "bridged")) closePairingQr();
   }
@@ -300,6 +313,7 @@ function render(next) {
   if (!editingSettings) fillConnectionSettings();
   renderRelayLine(status);
   if (personal) setText($("relay-detail"), "默认中继 · 无需手动配置");
+  renderCapabilities();
   renderAudioMeter(status);
   renderAudioOptions();
   renderAudioAlert();
@@ -514,9 +528,9 @@ function readSettings() {
   return {
     server: $("server").value.trim(),
     name: $("device-name").value.trim(),
-    audioDevice: $("audio-device").value.trim() || "BlackHole",
-    dictationEnabled: $("dictation-enabled").checked,
-    dictationMode: $("dictation-mode").value,
+    audioDevice: $("audio-device").value.trim(),
+    dictationEnabled: supportsFn() ? $("dictation-enabled").checked : state.dictation_enabled,
+    dictationMode: supportsFn() ? $("dictation-mode").value : state.dictation_mode,
     autoReconnect: $("auto-reconnect").checked,
   };
 }

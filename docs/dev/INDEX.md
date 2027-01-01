@@ -373,3 +373,6 @@
 
 - **2027-01-01 08:05** | [PLAN-055-mac-loopback.md](PLAN-055-mac-loopback.md) → [PLAN-055-mac-loopback-OUTCOME.md](PLAN-055-mac-loopback-OUTCOME.md)
   实测已配对 Redmi、Mac 0.4.1 的音频、Fn、菜单、自动重连与电源断言。修复 512 周期起播和短欠载扩大，源码末版两模式各 500 帧逐样本通过。完整重复验收另行执行。
+
+- **2027-01-01 08:08** | [PLAN-056-desktop-capabilities.md](PLAN-056-desktop-capabilities.md) → [PLAN-056-desktop-capabilities-OUTCOME.md](PLAN-056-desktop-capabilities-OUTCOME.md)
+  阶段 B 开始。新增能力快照、版本过滤、Fn 平台约束、真实电源状态和唯一名称匹配。Linux / Mac 库测试分别通过 48 / 49 项，前端构建通过。

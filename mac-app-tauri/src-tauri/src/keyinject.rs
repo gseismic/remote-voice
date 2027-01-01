@@ -34,7 +34,7 @@ pub fn accessibility_trusted() -> bool {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        true
+        false
     }
 }
 
@@ -95,7 +95,7 @@ impl KeyInjector {
 #[cfg(not(target_os = "macos"))]
 impl KeyInjector {
     fn set_talking_impl(&self, _on: bool, _mode: InjectMode) -> Result<(), String> {
-        Ok(())
+        Err("当前平台不支持 Fn 联动".into())
     }
 
     fn release_impl(&self) {}
@@ -402,17 +402,12 @@ mod tests {
         assert_eq!(InjectMode::parse("hold"), InjectMode::Hold);
         assert_eq!(InjectMode::parse("double"), InjectMode::Double);
         assert_eq!(InjectMode::parse("unknown"), InjectMode::Hold);
-        let injector = KeyInjector::new();
-        // macOS 测试进程通常未获辅助功能权限，返回中文提示属预期；
-        // 非 macOS stub 恒成功——两种结果都合法，只要求错误文案可读
-        if let Err(message) = injector.set_talking(true, InjectMode::Hold) {
-            assert!(message.contains("辅助功能"));
-        }
-        injector.release();
+        // 单测不向已授权 Mac 的当前窗口发送按键。
         #[cfg(not(target_os = "macos"))]
-        {
-            // macOS 上不调用 double：若测试进程恰好已授权会真的敲击系统按键
-            injector.set_talking(false, InjectMode::Double).unwrap();
+        for mode in [InjectMode::Hold, InjectMode::Double] {
+            let injector = KeyInjector::new();
+            assert!(injector.set_talking(true, mode).is_err());
+            assert!(!injector.is_held());
             injector.release();
         }
     }

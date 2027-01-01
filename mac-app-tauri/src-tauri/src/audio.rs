@@ -113,16 +113,17 @@ impl CpalSink {
 
     fn build_stream(&self) -> Result<Stream, AudioError> {
         let host = cpal::default_host();
-        let device = host
+        let devices = host
             .output_devices()
-            .map_err(|error| AudioError::Device(error.to_string()))?
-            .find(|candidate| {
-                candidate
-                    .to_string()
-                    .to_lowercase()
-                    .contains(&self.device_name.to_lowercase())
-            })
-            .ok_or_else(|| AudioError::Device(format!("未找到输出设备 {}", self.device_name)))?;
+            .map_err(|error| AudioError::Device(error.to_string()))?;
+        let device = legacy_output(
+            devices.filter_map(|device| {
+                let name = device.description().ok()?.name().to_owned();
+                Some((name, device))
+            }),
+            &self.device_name,
+            cfg!(target_os = "macos"),
+        )?;
 
         self.build_stream_on(&device, cpal::BufferSize::Default)
     }
@@ -344,11 +345,38 @@ impl AudioSink for NullSink {
     }
 }
 
+/// 旧配置只允许唯一的完整名称。Mac 的历史默认值特指 BlackHole 2ch。
+fn legacy_output<T>(
+    devices: impl Iterator<Item = (String, T)>,
+    name: &str,
+    mac: bool,
+) -> Result<T, AudioError> {
+    let name = match name.trim() {
+        "BlackHole" if mac => "BlackHole 2ch",
+        "" | "BlackHole" => return Err(AudioError::Device("请先选择虚拟输出设备".into())),
+        value => value,
+    };
+    let mut matches = devices.filter(|(candidate, _)| candidate == name);
+    let (_, device) = matches
+        .next()
+        .ok_or_else(|| AudioError::Device(format!("未找到输出设备 {name}")))?;
+    if matches.next().is_some() {
+        return Err(AudioError::Device(format!(
+            "存在多个同名输出设备 {name}，请重新选择"
+        )));
+    }
+    Ok(device)
+}
+
 pub fn list_output_devices() -> Result<Vec<String>, AudioError> {
     cpal::default_host()
         .output_devices()
         .map_err(|error| AudioError::Device(error.to_string()))
-        .map(|devices| devices.map(|device| device.to_string()).collect())
+        .map(|devices| {
+            devices
+                .filter_map(|device| device.description().ok().map(|desc| desc.name().to_owned()))
+                .collect()
+        })
 }
 
 fn fill_i16(data: &mut [i16], channels: usize, queue: &Arc<Mutex<QueueState>>) {
