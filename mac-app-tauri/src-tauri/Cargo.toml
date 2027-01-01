@@ -1,7 +1,7 @@
 [package]
 name = "remote-voice-tauri"
 version = "0.4.1"
-description = "remote-voice Rust/Tauri Mac client"
+description = "Remote Voice desktop receiver"
 authors = ["remote-voice"]
 edition = "2021"
 rust-version = "1.77"
@@ -42,3 +42,11 @@ tempfile = "3.23.0"
 [target.'cfg(target_os = "linux")'.build-dependencies]
 cc = "1"
 pkg-config = "0.3"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6.3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
+dbus = "0.9"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_System_Power", "Win32_UI_WindowsAndMessaging"] }
+tauri = { version = "2.11.5", features = ["tray-icon"] }

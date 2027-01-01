@@ -13,7 +13,11 @@ pub fn personal(server: &str) -> bool {
 }
 
 pub const DEFAULT_PORT: u16 = 9432;
-pub const DEFAULT_AUDIO_DEVICE: &str = if cfg!(target_os = "macos") { "BlackHole" } else { "" };
+pub const DEFAULT_AUDIO_DEVICE: &str = if cfg!(target_os = "macos") {
+    "BlackHole"
+} else {
+    ""
+};
 pub const DEFAULT_DICTATION_MODE: &str = "hold";
 
 #[derive(Debug, Error)]
@@ -24,6 +28,8 @@ pub enum ConfigError {
     Json(#[from] serde_json::Error),
     #[error("无法确定用户配置目录")]
     HomeMissing,
+    #[error("检测到旧版配置目录，请先确认迁移，未创建新身份")]
+    LegacyDirectory,
     #[error("服务器地址无效: {0}")]
     InvalidServer(String),
     #[error("服务器证书指纹无效")]
@@ -96,9 +102,25 @@ impl AppConfig {
 }
 
 pub fn config_dir() -> Result<PathBuf, ConfigError> {
-    dirs::home_dir()
-        .map(|home| home.join(".config").join("remote-voice"))
-        .ok_or(ConfigError::HomeMissing)
+    let legacy = dirs::home_dir()
+        .ok_or(ConfigError::HomeMissing)?
+        .join(".config")
+        .join("remote-voice");
+    if cfg!(target_os = "windows") {
+        let local = dirs::data_local_dir()
+            .ok_or(ConfigError::HomeMissing)?
+            .join("Remote Voice");
+        if legacy.try_exists()? && !local.join("config.json").try_exists()? {
+            return Err(ConfigError::LegacyDirectory);
+        }
+        return Ok(local);
+    }
+    if cfg!(target_os = "linux") && !legacy.try_exists()? {
+        return Ok(dirs::config_dir()
+            .ok_or(ConfigError::HomeMissing)?
+            .join("remote-voice"));
+    }
+    Ok(legacy)
 }
 
 pub fn config_path() -> Result<PathBuf, ConfigError> {
@@ -199,7 +221,10 @@ pub fn parse_server(raw: &str) -> Result<(String, u16), ConfigError> {
     let (value, default_port) = if mode == TlsMode::Https {
         (value.strip_suffix('/').unwrap_or(value), 443)
     } else {
-        (value.split('?').next().unwrap_or(value).trim(), DEFAULT_PORT)
+        (
+            value.split('?').next().unwrap_or(value).trim(),
+            DEFAULT_PORT,
+        )
     };
     if value.is_empty() || value.chars().any(char::is_whitespace) {
         return Err(ConfigError::InvalidServer("地址为空或包含空格".to_string()));
@@ -382,7 +407,10 @@ mod tests {
         assert_eq!(tls_mode("RVS://voice.example.com:9432"), TlsMode::Strict);
         assert_eq!(tls_mode("rv://192.168.1.10:9432"), TlsMode::Tofu);
         assert_eq!(tls_mode("HTTPS://voice.example.com/"), TlsMode::Https);
-        assert_eq!(server_key("HTTPS://voice.example.com/").unwrap(), "voice.example.com:443");
+        assert_eq!(
+            server_key("HTTPS://voice.example.com/").unwrap(),
+            "voice.example.com:443"
+        );
         assert_eq!(server_key("https://[::1]:8443").unwrap(), "[::1]:8443");
         assert!(parse_server("https://voice.example.com/a").is_err());
         assert!(parse_server("https://voice.example.com?s=a").is_err());

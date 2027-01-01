@@ -1,0 +1,7 @@
+{
+  "identifier": "com.remotevoice.windows",
+  "bundle": {
+    "targets": ["nsis"],
+    "windows": { "nsis": { "installMode": "currentUser" } }
+  }
+}

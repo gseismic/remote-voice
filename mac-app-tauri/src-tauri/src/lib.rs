@@ -10,7 +10,7 @@ mod protocol;
 mod relay;
 mod secrets;
 mod storage;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod tray;
 
 pub fn run() {

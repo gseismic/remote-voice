@@ -13,6 +13,8 @@ pub enum IdentityError {
     Io(#[from] std::io::Error),
     #[error("无法确定用户配置目录")]
     HomeMissing,
+    #[error("{0}")]
+    Store(&'static str),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,11 +32,28 @@ pub fn load_or_create_at(
     config_dir: &Path,
     keychain: &dyn KeychainStore,
 ) -> Result<DeviceIdentity, IdentityError> {
-    let keychain_value = keychain.get(DEVICE_KEYCHAIN_ACCOUNT);
+    let keychain_value = keychain
+        .checked(DEVICE_KEYCHAIN_ACCOUNT)
+        .map_err(IdentityError::Store)?;
     if let Some(identity) = keychain_value.as_deref().and_then(parse) {
         return Ok(identity);
     }
     let file = config_dir.join("device.json");
+    if !keychain.allows_file() {
+        if keychain_value.is_some() {
+            return Err(IdentityError::Store("设备身份损坏，请先恢复系统凭据"));
+        }
+        if file.try_exists()? {
+            return Err(IdentityError::Store(
+                "检测到旧设备身份，请先迁移，未创建新身份",
+            ));
+        }
+        let identity = new_identity();
+        if !keychain.set(DEVICE_KEYCHAIN_ACCOUNT, &encode(&identity)) {
+            return Err(IdentityError::Store("设备身份写入系统凭据库失败"));
+        }
+        return Ok(identity);
+    }
     if let Some(identity) = read_file(&file) {
         set_mode(config_dir, 0o700)?;
         set_mode(&file, 0o600)?;

@@ -11,6 +11,8 @@ pub enum SecretError {
     Io(#[from] std::io::Error),
     #[error("永久密码至少需要 12 位")]
     TooShort,
+    #[error("{0}")]
+    Store(&'static str),
     #[error("无法替换已有 Keychain 永久密码")]
     KeychainUnavailable,
     #[error("无法删除 Keychain 永久密码")]
@@ -44,6 +46,25 @@ pub fn load_permanent(config_dir: &Path, keychain: &dyn KeychainStore) -> Option
         .filter(|secret| valid_permanent(secret))
 }
 
+/// 新平台只有明确缺失且没有历史文件时才允许初建。
+pub fn load_checked(dir: &Path, store: &dyn KeychainStore) -> Result<Option<String>, SecretError> {
+    if store.allows_file() {
+        return Ok(load_permanent(dir, store));
+    }
+    let item = store
+        .checked(PERMANENT_KEYCHAIN_ACCOUNT)
+        .map_err(SecretError::Store)?;
+    if item.is_none() && dir.join("perm.secret").try_exists()? {
+        return Err(SecretError::Store(
+            "检测到旧凭据文件，请先迁移，未创建新身份",
+        ));
+    }
+    if item.as_ref().is_some_and(|s| !valid_permanent(s)) {
+        return Err(SecretError::Store("系统凭据格式异常，请先恢复原凭据"));
+    }
+    Ok(item)
+}
+
 pub fn save_permanent(
     config_dir: &Path,
     keychain: &dyn KeychainStore,
@@ -52,6 +73,16 @@ pub fn save_permanent(
     let secret = raw.trim();
     if !valid_permanent(secret) {
         return Err(SecretError::TooShort);
+    }
+    if !keychain.allows_file() {
+        load_checked(config_dir, keychain)?;
+        return if keychain.set(PERMANENT_KEYCHAIN_ACCOUNT, secret) {
+            Ok(true)
+        } else {
+            Err(SecretError::Store(
+                "系统凭据写入或回读失败，请检查权限和长度",
+            ))
+        };
     }
     let had_keychain_value = keychain.get(PERMANENT_KEYCHAIN_ACCOUNT).is_some();
     if keychain.set(PERMANENT_KEYCHAIN_ACCOUNT, secret) {
@@ -66,6 +97,16 @@ pub fn save_permanent(
 }
 
 pub fn clear_permanent(config_dir: &Path, keychain: &dyn KeychainStore) -> Result<(), SecretError> {
+    if !keychain.allows_file() {
+        if config_dir.join("perm.secret").try_exists()? {
+            return Err(SecretError::Store("检测到旧凭据文件，请先迁移"));
+        }
+        return if keychain.delete(PERMANENT_KEYCHAIN_ACCOUNT) {
+            Ok(())
+        } else {
+            Err(SecretError::Store("无法删除系统凭据"))
+        };
+    }
     let had_keychain_value = keychain.get(PERMANENT_KEYCHAIN_ACCOUNT).is_some();
     if had_keychain_value && !keychain.delete(PERMANENT_KEYCHAIN_ACCOUNT) {
         return Err(SecretError::KeychainDeleteUnavailable);
@@ -114,8 +155,8 @@ fn set_mode(path: &Path, mode: u32) -> Result<(), std::io::Error> {
     Ok(())
 }
 
-pub fn load_system(config_dir: &Path) -> Option<String> {
-    load_permanent(config_dir, &SystemKeychain)
+pub fn load_system(config_dir: &Path) -> Result<Option<String>, SecretError> {
+    load_checked(config_dir, &SystemKeychain)
 }
 
 #[cfg(test)]

@@ -12,7 +12,7 @@ use crate::power::{status_keeps_awake, IdleSleepGuard};
 use crate::relay::{Registration, RelayClient, RelayClientOptions, RelayEvent};
 use crate::secrets;
 use crate::storage::SystemKeychain;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use crate::tray;
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
@@ -63,8 +63,12 @@ impl Default for Capabilities {
         Self {
             dictation_modes: if mac { &["hold", "double"] } else { &[] },
             managed_microphone: cfg!(target_os = "linux"),
-            tray: if mac { "unavailable" } else { "unsupported" },
-            keep_awake: if mac { "idle" } else { "unsupported" },
+            tray: if cfg!(any(target_os = "macos", target_os = "windows")) {
+                "unavailable"
+            } else {
+                "unsupported"
+            },
+            keep_awake: "idle",
         }
     }
 }
@@ -204,8 +208,18 @@ impl AppController {
         let mut config =
             config::load().map_err(|error| CommandError::new("config-read", error.to_string()))?;
         config.apply_defaults();
-        let password = secrets::load_system(&config_dir);
-        Ok(Self::from_config(config_dir, config, password))
+        // 个人模式不需要先解锁共享密码库。凭据故障也应允许打开设置排障。
+        let password = if config::personal(&config.server) && !cfg!(target_os = "macos") {
+            Ok(None)
+        } else {
+            secrets::load_system(&config_dir)
+        };
+        let error = password.as_ref().err().map(|e| e.to_string());
+        let controller = Self::from_config(config_dir, config, password.unwrap_or(None));
+        if let Some(message) = error {
+            controller.add_event("warning", message);
+        }
+        Ok(controller)
     }
 
     fn from_config(
@@ -309,6 +323,22 @@ impl AppController {
                 .map_err(|e| CommandError::new("pairing", e))?;
             (pair.id(), pair.key, secrets::hash_of(&pair.secret))
         } else {
+            if !cfg!(target_os = "macos") {
+                let current = secrets::load_system(&self.config_dir)
+                    .map_err(|e| CommandError::new("store_unavailable", e.to_string()))?;
+                if config.perm_in_keychain && current.is_none() {
+                    return Err(CommandError::new(
+                        "store_missing",
+                        "已保存的服务器密码缺失，请恢复系统凭据",
+                    ));
+                }
+                *self
+                    .password_hash
+                    .lock()
+                    .map_err(|_| CommandError::new("state-lock", "密码状态不可用"))? =
+                    current.as_deref().map(secrets::hash_of).unwrap_or_default();
+                self.update_state(|state| state.password_set = current.is_some());
+            }
             let device = identity::load_or_create()
                 .map_err(|error| CommandError::new("device-identity", error.to_string()))?;
             let hash = self
@@ -767,9 +797,11 @@ impl AppController {
                 urlencode(&state.name)
             ));
         }
-        let password = secrets::load_system(&self.config_dir).ok_or_else(|| {
-            CommandError::new("password-missing", "请先在连接设置里设置服务器密码")
-        })?;
+        let password = secrets::load_system(&self.config_dir)
+            .map_err(|e| CommandError::new("store_unavailable", e.to_string()))?
+            .ok_or_else(|| {
+                CommandError::new("password-missing", "请先在连接设置里设置服务器密码")
+            })?;
         let authority = config::server_key(&state.server)
             .map_err(|error| CommandError::new("invalid-server", error.to_string()))?;
         let device = identity::load_or_create()
@@ -1112,13 +1144,13 @@ impl AppController {
         drop(state);
         let app = self.app.lock().ok().and_then(|app| app.clone());
         if let Some(app) = app {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             if tray::status_text(&before) != tray::status_text(&snapshot) {
                 tray::refresh_status(&app);
             }
             let _ = app.emit("app-state", snapshot);
         }
-        if status_changed && cfg!(target_os = "macos") {
+        if status_changed {
             self.sync_idle_sleep_guard();
         }
     }
@@ -1464,7 +1496,7 @@ pub fn run_tauri() {
                     });
                 }
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             match tray::setup(app) {
                 Ok(()) => {
                     setup_controller.update_state(|state| state.capabilities.tray = "available")
@@ -1482,7 +1514,9 @@ pub fn run_tauri() {
                 .map(|state| state.should_connect_on_startup())
                 .unwrap_or(false)
             {
-                let _ = setup_controller.connect();
+                if let Err(error) = setup_controller.connect() {
+                    setup_controller.add_event("warning", error.message);
+                }
             }
             Ok(())
         })
@@ -1492,7 +1526,7 @@ pub fn run_tauri() {
                     .state::<Arc<AppController>>()
                     .refresh_fn_accessibility();
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             WindowEvent::CloseRequested { api, .. } => tray::hide_on_close(window, api),
             _ => {}
         })
@@ -1633,19 +1667,21 @@ mod tests {
         assert!(!holding());
         for status in ["connecting", "registered", "bridged", "reconnecting"] {
             controller.update_state(|state| state.status = status.into());
-            let supported = cfg!(target_os = "macos");
-            assert_eq!(holding(), supported, "{status} 应与可用的系统实现一致");
-            assert_eq!(
-                controller.snapshot().unwrap().capabilities.keep_awake,
-                if supported { "active" } else { "unsupported" }
-            );
+            let power = controller.snapshot().unwrap().capabilities.keep_awake;
+            assert_eq!(holding(), power == "active");
+            if !holding() {
+                assert_eq!(power, "unavailable");
+            }
         }
         for status in ["stopped", "fatal"] {
             controller.update_state(|state| state.status = status.into());
             assert!(!holding(), "{status} 应释放空闲睡眠断言");
         }
         controller.update_state(|state| state.status = "bridged".into());
-        assert_eq!(holding(), cfg!(target_os = "macos"));
+        assert_eq!(
+            holding(),
+            controller.snapshot().unwrap().capabilities.keep_awake == "active"
+        );
         controller.release_idle_sleep_guard();
         assert!(!holding());
     }

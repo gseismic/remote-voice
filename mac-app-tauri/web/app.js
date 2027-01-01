@@ -70,6 +70,7 @@ let lastMeterHtml = null;
 // 「显示密码」是显式动作：显示后保持，直到状态/密码变化或再次点按
 let passwordRevealed = false;
 let cachedPassword = "";
+let pairingGeneration = 0;
 
 function formatBytes(value) {
   if (!Number.isFinite(value) || value < 1024) return `${Math.max(0, value || 0)} B`;
@@ -449,7 +450,12 @@ function parsePairingPayload(payload) {
 }
 
 async function fetchPairingPayload() {
+  const generation = pairingGeneration;
+  const server = state.server;
   const payload = await call("get_pairing_payload");
+  if (generation !== pairingGeneration || server !== state.server) {
+    throw { message: "配对页面已关闭，请重新打开" };
+  }
   cachedPassword = state.personal ? "" : parsePairingPayload(payload).password;
   return payload;
 }
@@ -504,8 +510,11 @@ async function showPairingQr() {
 }
 
 function closePairingQr() {
+  pairingGeneration += 1;
   $("qr-overlay").hidden = true;
   $("qr-box").innerHTML = "";
+  setText($("qr-secret"), "");
+  if (!passwordRevealed) cachedPassword = "";
 }
 
 async function togglePasswordVisibility() {
@@ -731,6 +740,13 @@ async function boot() {
     return;
   }
   try {
+    await listen("receiver-hidden", () => {
+      closePairingQr();
+      passwordRevealed = false;
+      cachedPassword = "";
+      $("server-password").value = "";
+      render(state);
+    });
     await listen("app-state", (event) => render(event.payload));
     const current = await call("get_state");
     render(current);

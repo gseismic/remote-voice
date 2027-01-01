@@ -382,3 +382,6 @@
 
 - **2027-01-01 08:28** | [PLAN-058-native-audio.md](PLAN-058-native-audio.md) → [PLAN-058-native-audio-OUTCOME.md](PLAN-058-native-audio-OUTCOME.md)
   完成 Linux 自管麦克风和 libpulse 定向播放、Windows WASAPI 双端目录。Linux 原生编译和隔离回调检查通过，Windows 与 PipeWire 待原生验收。
+
+- **2027-01-01 08:37** | [PLAN-059-native-storage-build.md](PLAN-059-native-storage-build.md) → [PLAN-059-native-storage-build-OUTCOME.md](PLAN-059-native-storage-build-OUTCOME.md)
+  接入 Linux Secret Service、Windows 本机凭据、托盘与防休眠，提供 Debian 和 NSIS 构建入口。Linux amd64 调试包已生成，Windows 尚待原生构建。

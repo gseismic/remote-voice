@@ -1,0 +1,13 @@
+{
+  "identifier": "com.remotevoice.linux",
+  "bundle": {
+    "targets": ["deb"],
+    "shortDescription": "Remote Voice 桌面接收端",
+    "longDescription": "将已配对手机的音频送入本机虚拟麦克风。",
+    "linux": {
+      "deb": {
+        "depends": ["libpulse0", "libdbus-1-3", "dbus-user-session | dbus-session-bus"]
+      }
+    }
+  }
+}

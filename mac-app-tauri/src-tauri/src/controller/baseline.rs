@@ -181,7 +181,11 @@ fn snapshot_versions_only_change_with_state_and_capabilities_are_real() {
     #[cfg(not(target_os = "macos"))]
     {
         assert_eq!(require_fn().unwrap_err().code, "unsupported");
-        assert_eq!(next.capabilities.keep_awake, "unsupported");
+        assert!(matches!(
+            next.capabilities.keep_awake,
+            "active" | "unavailable"
+        ));
+        #[cfg(target_os = "linux")]
         assert_eq!(next.capabilities.tray, "unsupported");
         assert!(next.capabilities.dictation_modes.is_empty());
         ctl.handle_relay_event(RelayEvent::PeerTalking { on: true });

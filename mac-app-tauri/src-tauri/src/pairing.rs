@@ -11,6 +11,12 @@ impl KeychainStore for PairStore {
     fn get(&self, _: &str) -> Option<String> {
         SystemKeychain.get(ACCOUNT)
     }
+    fn checked(&self, _: &str) -> Result<Option<String>, &'static str> {
+        SystemKeychain.checked(ACCOUNT)
+    }
+    fn allows_file(&self) -> bool {
+        SystemKeychain.allows_file()
+    }
     fn set(&self, _: &str, value: &str) -> bool {
         SystemKeychain.set(ACCOUNT, value)
     }
@@ -34,7 +40,7 @@ impl Pairing {
     }
 
     fn load_from(dir: &Path, store: &dyn KeychainStore, reset: bool) -> Result<Self, String> {
-        let old = secrets::load_permanent(dir, store);
+        let old = secrets::load_checked(dir, store).map_err(|e| e.to_string())?;
         let mut raw = match old.as_ref() {
             Some(s) if s.len() == 96 && s.bytes().all(|b| b.is_ascii_hexdigit()) => s.clone(),
             Some(_) if !reset => return Err("本机配对数据不可用，请重置配对".into()),
@@ -44,7 +50,11 @@ impl Pairing {
             raw.truncate(64);
             raw.push_str(&hex::encode(rand::random::<[u8; 16]>()));
             secrets::save_permanent(dir, store, &raw).map_err(|e| e.to_string())?;
-            if secrets::load_permanent(dir, store).as_ref() != Some(&raw) {
+            if secrets::load_checked(dir, store)
+                .map_err(|e| e.to_string())?
+                .as_ref()
+                != Some(&raw)
+            {
                 return Err("保存配对失败，请检查钥匙串权限".into());
             }
         }
@@ -62,6 +72,12 @@ mod tests {
     impl KeychainStore for FileOnly {
         fn get(&self, _: &str) -> Option<String> {
             None
+        }
+        fn checked(&self, _: &str) -> Result<Option<String>, &'static str> {
+            SystemKeychain.checked(ACCOUNT)
+        }
+        fn allows_file(&self) -> bool {
+            SystemKeychain.allows_file()
         }
         fn set(&self, _: &str, _: &str) -> bool {
             false

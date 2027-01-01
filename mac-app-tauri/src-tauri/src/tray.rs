@@ -2,7 +2,9 @@ use crate::controller::{AppController, AppState};
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{ActivationPolicy, App, AppHandle, CloseRequestApi, Manager, Window, Wry};
+#[cfg(target_os = "macos")]
+use tauri::ActivationPolicy;
+use tauri::{App, AppHandle, CloseRequestApi, Emitter, Manager, Window, Wry};
 
 const MAIN_WINDOW: &str = "main";
 const SHOW_WINDOW: &str = "tray-show-window";
@@ -21,9 +23,14 @@ pub(super) fn setup(app: &App) -> tauri::Result<()> {
     let separator = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(app, &[&status, &separator, &show, &quit])?;
 
-    TrayIconBuilder::with_id("remote-voice")
+    let builder = TrayIconBuilder::with_id("remote-voice");
+    #[cfg(target_os = "macos")]
+    let builder = builder
         .icon(tauri::include_image!("icons/menu-bar.png"))
-        .icon_as_template(true)
+        .icon_as_template(true);
+    #[cfg(target_os = "windows")]
+    let builder = builder.icon(tauri::include_image!("icons/32x32.png"));
+    builder
         .tooltip("Remote Voice")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -43,6 +50,10 @@ pub(super) fn hide_on_close(window: &Window, api: &CloseRequestApi) {
     match window.hide() {
         Ok(()) => {
             api.prevent_close();
+            let _ = window.emit("receiver-hidden", ());
+            #[cfg(target_os = "windows")]
+            notify_background();
+            #[cfg(target_os = "macos")]
             set_activation_policy(window.app_handle(), ActivationPolicy::Accessory);
         }
         Err(error) => eprintln!("收起主窗口失败：{error}"),
@@ -51,6 +62,7 @@ pub(super) fn hide_on_close(window: &Window, api: &CloseRequestApi) {
 
 pub(super) fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+        #[cfg(target_os = "macos")]
         set_activation_policy(app, ActivationPolicy::Regular);
         let result = window
             .unminimize()
@@ -62,6 +74,28 @@ pub(super) fn show_main_window(app: &AppHandle) {
     }
 }
 
+#[cfg(target_os = "windows")]
+fn notify_background() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK};
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let msg: Vec<u16> = "仍在后台运行，可从任务栏托盘恢复窗口或退出。"
+            .encode_utf16()
+            .chain([0])
+            .collect();
+        let title: Vec<u16> = "Remote Voice".encode_utf16().chain([0]).collect();
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                msg.as_ptr(),
+                title.as_ptr(),
+                MB_OK | MB_ICONINFORMATION,
+            );
+        }
+    });
+}
+
+#[cfg(target_os = "macos")]
 fn set_activation_policy(app: &AppHandle, policy: ActivationPolicy) {
     if let Err(error) = app.set_activation_policy(policy) {
         eprintln!("切换 Dock 显示状态失败 · {error}");

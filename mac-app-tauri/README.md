@@ -104,3 +104,11 @@ scripts/test-desktop-baseline.sh --blackhole   # macOS 唯一的 BlackHole 2ch�
 
 - Linux 编译需要 `libpulse-dev`、`pkg-config` 和 C 编译器。请在普通用户的本机音频会话中选择 Remote Voice Mic，点击「创建并自动启用」。会议软件选 Remote Voice Mic。关闭远程语音只停流。「移除麦克风」撤销本地授权，退出时也会回收本次创建的设备。若服务创建新设备时会改选默认输入，请先在系统中明确选择原有默认设备。PipeWire 兼容服务须单独验收。
 - Windows 需自行安装 VB-CABLE。接收端选择 CABLE Input，会议软件选择 CABLE Output。缺少完整组合时检查两端已启用并刷新。手选普通播放设备可能直接外放。应用不安装驱动或改变默认设备。
+
+### 新平台构建和系统服务
+
+从仓库根运行 `scripts/build.sh linux` 构建 Debian 包，`scripts/build.sh linux --debug` 构建调试包。除 Tauri、Rust、pnpm 外，需要 WebKitGTK 4.1、GTK、libpulse、D-Bus 开发库和 pkg-config。运行时使用用户会话的 Secret Service 和本地 PulseAudio 套接字。没有 logind 空闲抑制权限时会提示降级。Linux 关闭窗口即退出，需要后台使用时请最小化。
+
+在 Windows x64 MSVC 开发环境执行 `powershell.exe -NoProfile -File scripts/build-windows.ps1` 构建当前用户 NSIS 安装包。需提供 WebView2 和单独安装的 VB-CABLE。成功建立托盘后关窗可从托盘恢复或退出。没有托盘时不隐藏窗口。Windows 代码尚需原生构建和实录验证。
+
+新平台将个人配对、共享身份与密码分别保存到系统凭据库。若遇到读取失败，请先解锁或恢复原凭据。旧测试目录或明文数据需要单独迁移，当前版本不会自动合并或覆盖。卸载前保留配置和系统凭据以便恢复配对。
